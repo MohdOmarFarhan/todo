@@ -15,8 +15,6 @@ import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
-import androidx.glance.appwidget.CheckBox
-import androidx.glance.appwidget.CheckboxDefaults
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.LinearProgressIndicator
@@ -174,15 +172,25 @@ private fun WidgetContent(context: Context, s: TodoState) {
         } else {
             LazyColumn(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
                 items(s.tasks, itemId = { it.id }) { task ->
-                    CheckBox(
-                        checked = task.done,
-                        onCheckedChange = actionRunCallback<ToggleTaskAction>(actionParametersOf(TaskIdKey to task.id)),
-                        text = task.text,
-                        style = TextStyle(color = if (task.done) soft else ink, fontSize = 14.sp),
-                        colors = CheckboxDefaults.colors(checkedColor = accent, uncheckedColor = soft),
-                        maxLines = 2,
-                        modifier = GlanceModifier.fillMaxWidth().padding(vertical = 2.dp),
-                    )
+                    Row(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp)
+                            .clickable(actionRunCallback<ToggleTaskAction>(actionParametersOf(TaskIdKey to task.id))),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Image(
+                            ImageProvider(if (task.done) R.drawable.ic_check_on else R.drawable.ic_check_off),
+                            contentDescription = if (task.done) "Done" else "Not done",
+                            modifier = GlanceModifier.size(22.dp),
+                        )
+                        Spacer(GlanceModifier.width(10.dp))
+                        Text(
+                            text = task.text,
+                            style = TextStyle(color = if (task.done) soft else ink, fontSize = 14.sp),
+                            maxLines = 2,
+                        )
+                    }
                 }
             }
         }
