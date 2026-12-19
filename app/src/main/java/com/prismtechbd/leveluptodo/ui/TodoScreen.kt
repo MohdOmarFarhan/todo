@@ -82,6 +82,16 @@ import com.prismtechbd.leveluptodo.data.Store
 import com.prismtechbd.leveluptodo.data.Task
 import com.prismtechbd.leveluptodo.data.TodoState
 import com.prismtechbd.leveluptodo.data.ToggleResult
+import com.prismtechbd.leveluptodo.data.Themes
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -99,6 +109,7 @@ fun TodoScreen(focusAdd: Boolean) {
     var confetti by remember { mutableIntStateOf(0) }
     var levelShown by remember { mutableIntStateOf(0) }
     var draft by remember { mutableStateOf("") }
+    var picking by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
 
@@ -133,15 +144,22 @@ fun TodoScreen(focusAdd: Boolean) {
     }
 
     Box(Modifier.fillMaxSize().background(p.ground)) {
+        if (p.glass) GlassBackdrop()
         val s = state
         if (s != null) {
             Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
-                Header(s, onClear = { scope.launch { Store.update(context) { Rules.clearDone(it) } } })
+                Header(s, onClear = { scope.launch { Store.update(context) { Rules.clearDone(it) } } }, onTheme = { picking = true })
                 TaskList(s, onToggle = ::toggle, onDelete = { id -> scope.launch { Store.update(context) { Rules.delete(it, id) } } }, modifier = Modifier.weight(1f))
                 AddBar(draft, onDraft = { draft = it }, onAdd = ::add, focus = focus)
             }
         }
         Confetti(trigger = confetti)
+        if (picking && s != null) {
+            ThemeDialog(current = s.theme, onPick = { id ->
+                picking = false
+                scope.launch { Store.update(context) { it.copy(theme = id) } }
+            }, onDismiss = { picking = false })
+        }
         AnimatedVisibility(
             visible = levelShown > 0,
             enter = scaleIn(initialScale = 0.6f, animationSpec = spring(dampingRatio = 0.5f)) + fadeIn(),
@@ -160,7 +178,7 @@ fun TodoScreen(focusAdd: Boolean) {
 }
 
 @Composable
-private fun Header(s: TodoState, onClear: () -> Unit) {
+private fun Header(s: TodoState, onClear: () -> Unit, onTheme: () -> Unit) {
     val p = LocalPalette.current
     val left = s.tasks.count { !it.done }
     val done = s.tasks.size - left
@@ -178,11 +196,14 @@ private fun Header(s: TodoState, onClear: () -> Unit) {
         label = "xp",
     )
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxWidth().pane(p).padding(horizontal = if (p.glass) 16.dp else 24.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_flame), contentDescription = null, tint = p.accent, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(6.dp))
             Text("$streak-day streak", color = p.soft, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            IconButton(onClick = onTheme) {
+                Icon(painterResource(R.drawable.ic_palette), contentDescription = "Change theme", tint = p.ink, modifier = Modifier.size(22.dp))
+            }
             IconButton(onClick = onClear, enabled = done > 0) {
                 Icon(Icons.Filled.Done, contentDescription = "Clear finished", tint = if (done > 0) p.ink else p.track)
             }
@@ -238,7 +259,8 @@ private fun WeekStrip(s: TodoState) {
 private fun TaskList(s: TodoState, onToggle: (Long) -> Unit, onDelete: (Long) -> Unit, modifier: Modifier) {
     val p = LocalPalette.current
     if (s.tasks.isEmpty()) {
-        Box(modifier.fillMaxWidth().padding(24.dp).clip(RoundedCornerShape(20.dp)).background(p.box), contentAlignment = Alignment.Center) {
+        Box(modifier.fillMaxWidth().padding(if (p.glass) 12.dp else 24.dp).clip(RoundedCornerShape(20.dp)).background(p.box)
+            .then(if (p.glass) Modifier.border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(20.dp)) else Modifier), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("No tasks yet", color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(6.dp))
@@ -247,7 +269,7 @@ private fun TaskList(s: TodoState, onToggle: (Long) -> Unit, onDelete: (Long) ->
         }
         return
     }
-    LazyColumn(modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+    LazyColumn(modifier.fillMaxWidth().pane(p).padding(horizontal = if (p.glass) 4.dp else 12.dp)) {
         items(s.tasks, key = { it.id }) { task ->
             TaskRow(task, onToggle, onDelete, Modifier.animateItem())
         }
@@ -286,6 +308,61 @@ private fun TaskRow(task: Task, onToggle: (Long) -> Unit, onDelete: (Long) -> Un
         if (!task.done) Text("+${Rules.XP_TASK}", color = p.soft, fontSize = 13.sp)
         IconButton(onClick = { onDelete(task.id) }) {
             Icon(Icons.Filled.Close, contentDescription = "Delete", tint = p.soft, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+private fun Modifier.pane(p: Palette): Modifier =
+    if (!p.glass) this
+    else this.padding(horizontal = 12.dp, vertical = 6.dp)
+        .clip(RoundedCornerShape(24.dp))
+        .background(Color.White.copy(alpha = 0.14f))
+        .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(24.dp))
+
+/** Slowly drifting, blurred colour blobs behind the frosted panels of the glass theme. */
+@Composable
+private fun GlassBackdrop() {
+    val drift = rememberInfiniteTransition(label = "drift")
+    val t by drift.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(14000), RepeatMode.Reverse), label = "t",
+    )
+    Canvas(Modifier.fillMaxSize().blur(70.dp)) {
+        val w = size.width
+        val h = size.height
+        drawCircle(Color(0xFFFF6FAE), radius = w * 0.55f, center = Offset(w * (0.1f + 0.2f * t), h * (0.12f + 0.08f * t)))
+        drawCircle(Color(0xFF6C7BFF), radius = w * 0.5f, center = Offset(w * (0.95f - 0.15f * t), h * (0.42f + 0.1f * t)))
+        drawCircle(Color(0xFF3CCFC0), radius = w * 0.48f, center = Offset(w * (0.2f + 0.25f * t), h * (0.88f - 0.08f * t)))
+        drawCircle(Color(0xFFFFC25C), radius = w * 0.3f, center = Offset(w * (0.8f - 0.2f * t), h * (0.78f - 0.1f * t)))
+    }
+}
+
+@Composable
+private fun ThemeDialog(current: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    val p = LocalPalette.current
+    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.clip(RoundedCornerShape(28.dp))
+                .background(if (p.glass) Color(0xFF2B2350) else p.ground)
+                .padding(vertical = 18.dp),
+        ) {
+            Text("Theme", color = p.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
+            Themes.all.forEach { def ->
+                val pal = if (dark) def.dark else def.light
+                val selected = def.id == current
+                Row(
+                    Modifier.fillMaxWidth().clickable { onPick(def.id) }.padding(horizontal = 24.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(30.dp).clip(CircleShape).background(if (def.glass) Color(0xFF6C7BFF) else Color(pal.ground)).border(1.dp, p.track, CircleShape), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(14.dp).clip(CircleShape).background(if (def.glass) Color(0xFFFF6FAE) else Color(pal.accent)))
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Text(def.name, color = p.ink, fontSize = 16.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
+                    if (selected) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = p.ink)
+                }
+            }
         }
     }
 }

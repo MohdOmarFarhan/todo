@@ -5,8 +5,10 @@ import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
@@ -45,10 +47,13 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.prismtechbd.leveluptodo.MainActivity
 import com.prismtechbd.leveluptodo.R
+import com.prismtechbd.leveluptodo.data.Pal
 import com.prismtechbd.leveluptodo.data.Rules
 import com.prismtechbd.leveluptodo.data.Store
+import com.prismtechbd.leveluptodo.data.Themes
 import com.prismtechbd.leveluptodo.data.TodoState
 import kotlinx.coroutines.flow.first
+import androidx.glance.color.ColorProvider as DayNight
 
 private val TaskIdKey = ActionParameters.Key<Long>("taskId")
 
@@ -83,10 +88,17 @@ class ClearDoneAction : ActionCallback {
 
 @Composable
 private fun WidgetContent(context: Context, s: TodoState) {
-    val ink = ColorProvider(R.color.ink)
-    val soft = ColorProvider(R.color.soft)
-    val accent = ColorProvider(R.color.accent)
-    val track = ColorProvider(R.color.track)
+    val def = Themes.byId(s.theme)
+    fun color(pick: (Pal) -> Long): ColorProvider =
+        if (def.glass) ColorProvider(Color(pick(def.light)))
+        else DayNight(day = Color(pick(def.light)), night = Color(pick(def.dark)))
+
+    val ground = def.widgetGround?.let { ColorProvider(Color(it)) } ?: color { it.ground }
+    val ink = color { it.ink }
+    val soft = color { it.soft }
+    val accent = color { it.accent }
+    val onAccent = color { it.onAccent }
+    val track = color { it.track }
 
     val size = LocalSize.current
     val compact = size.height < 150.dp
@@ -118,12 +130,14 @@ private fun WidgetContent(context: Context, s: TodoState) {
             .fillMaxSize()
             .appWidgetBackground()
             .cornerRadius(24.dp)
-            .background(R.color.ground)
+            .background(ground)
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
-        // Streak and "clear finished"
         Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Image(ImageProvider(R.drawable.ic_flame), contentDescription = null, modifier = GlanceModifier.size(18.dp))
+            Image(
+                ImageProvider(R.drawable.ic_flame), contentDescription = null,
+                colorFilter = ColorFilter.tint(accent), modifier = GlanceModifier.size(18.dp),
+            )
             Spacer(GlanceModifier.width(6.dp))
             Text(
                 text = if (narrow) "$streak" else "$streak-day streak",
@@ -134,12 +148,12 @@ private fun WidgetContent(context: Context, s: TodoState) {
                 Image(
                     ImageProvider(R.drawable.ic_clear_done),
                     contentDescription = "Clear $done done",
+                    colorFilter = ColorFilter.tint(ink),
                     modifier = GlanceModifier.size(28.dp).padding(4.dp).clickable(actionRunCallback<ClearDoneAction>()),
                 )
             }
         }
 
-        // Tasks left and the add button
         Row(modifier = GlanceModifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = hero,
@@ -148,10 +162,13 @@ private fun WidgetContent(context: Context, s: TodoState) {
                 modifier = GlanceModifier.defaultWeight(),
             )
             Box(
-                modifier = GlanceModifier.size(40.dp).cornerRadius(20.dp).background(R.color.accent).clickable(openAdd),
+                modifier = GlanceModifier.size(40.dp).cornerRadius(20.dp).background(accent).clickable(openAdd),
                 contentAlignment = Alignment.Center,
             ) {
-                Image(ImageProvider(R.drawable.ic_add), contentDescription = "Add task", modifier = GlanceModifier.size(22.dp))
+                Image(
+                    ImageProvider(R.drawable.ic_add), contentDescription = "Add task",
+                    colorFilter = ColorFilter.tint(onAccent), modifier = GlanceModifier.size(22.dp),
+                )
             }
         }
 
@@ -179,11 +196,22 @@ private fun WidgetContent(context: Context, s: TodoState) {
                             .clickable(actionRunCallback<ToggleTaskAction>(actionParametersOf(TaskIdKey to task.id))),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Image(
-                            ImageProvider(if (task.done) R.drawable.ic_check_on else R.drawable.ic_check_off),
-                            contentDescription = if (task.done) "Done" else "Not done",
-                            modifier = GlanceModifier.size(22.dp),
-                        )
+                        if (task.done) {
+                            Box(
+                                modifier = GlanceModifier.size(22.dp).cornerRadius(11.dp).background(accent),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Image(
+                                    ImageProvider(R.drawable.ic_tick), contentDescription = "Done",
+                                    colorFilter = ColorFilter.tint(onAccent), modifier = GlanceModifier.size(16.dp),
+                                )
+                            }
+                        } else {
+                            Image(
+                                ImageProvider(R.drawable.ic_ring), contentDescription = "Not done",
+                                colorFilter = ColorFilter.tint(soft), modifier = GlanceModifier.size(22.dp),
+                            )
+                        }
                         Spacer(GlanceModifier.width(10.dp))
                         Text(
                             text = task.text,

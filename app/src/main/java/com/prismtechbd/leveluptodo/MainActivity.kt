@@ -5,8 +5,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import com.prismtechbd.leveluptodo.data.Store
 import com.prismtechbd.leveluptodo.ui.LevelUpTheme
 import com.prismtechbd.leveluptodo.ui.TodoScreen
 
@@ -18,7 +21,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (intent?.getBooleanExtra(EXTRA_ADD, false) == true) addRequests.intValue++
         setContent {
-            LevelUpTheme {
+            val state by Store.flow(this).collectAsState(initial = null)
+            LevelUpTheme(state?.theme) {
                 val n = addRequests.intValue
                 key(n) { TodoScreen(focusAdd = n > 0) }
             }

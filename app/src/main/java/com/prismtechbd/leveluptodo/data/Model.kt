@@ -20,4 +20,5 @@ data class TodoState(
     val bonus: Boolean = false,
     val partyLevel: Int = 0,
     val partyUntil: Long = 0,
+    val theme: String = "peach",
 )
