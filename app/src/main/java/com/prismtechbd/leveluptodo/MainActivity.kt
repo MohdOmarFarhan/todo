@@ -7,34 +7,42 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import com.prismtechbd.leveluptodo.data.Store
+import com.prismtechbd.leveluptodo.ui.AppScreen
 import com.prismtechbd.leveluptodo.ui.LevelUpTheme
-import com.prismtechbd.leveluptodo.ui.TodoScreen
 
 class MainActivity : ComponentActivity() {
     private val addRequests = mutableIntStateOf(0)
+    private val openTask = mutableStateOf<Long?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (intent?.getBooleanExtra(EXTRA_ADD, false) == true) addRequests.intValue++
+        handle(intent)
         setContent {
             val state by Store.flow(this).collectAsState(initial = null)
             LevelUpTheme(state?.theme) {
-                val n = addRequests.intValue
-                key(n) { TodoScreen(focusAdd = n > 0) }
+                AppScreen(addRequest = addRequests.intValue, openTask = openTask.value)
             }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(intent: Intent?) {
+        if (intent == null) return
         if (intent.getBooleanExtra(EXTRA_ADD, false)) addRequests.intValue++
+        val id = intent.getLongExtra(EXTRA_OPEN_TASK, -1)
+        if (id >= 0) openTask.value = id
     }
 
     companion object {
         const val EXTRA_ADD = "add"
+        const val EXTRA_OPEN_TASK = "openTask"
     }
 }

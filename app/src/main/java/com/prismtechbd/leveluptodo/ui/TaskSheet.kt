@@ -1,0 +1,229 @@
+package com.prismtechbd.leveluptodo.ui
+
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.prismtechbd.leveluptodo.R
+import com.prismtechbd.leveluptodo.data.Priority
+import com.prismtechbd.leveluptodo.data.Remind
+import com.prismtechbd.leveluptodo.data.Repeat
+import com.prismtechbd.leveluptodo.data.Rules
+import com.prismtechbd.leveluptodo.data.Task
+import com.prismtechbd.leveluptodo.data.TodoState
+import kotlinx.coroutines.delay
+import java.time.LocalDate
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun TaskSheet(
+    s: TodoState,
+    task: Task?,
+    onSave: (Task, String) -> Unit,
+    onDelete: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    val today = Rules.today()
+    val isNew = task == null
+    val base = task ?: Task(id = -1, text = "", dueDay = today, remind = s.defaultRemind)
+
+    var text by remember { mutableStateOf(base.text) }
+    var notes by remember { mutableStateOf(base.notes) }
+    var dueDay by remember { mutableStateOf(base.dueDay) }
+    var dueMinute by remember { mutableStateOf(base.dueMinute) }
+    var remind by remember { mutableIntStateOf(base.remind) }
+    var priority by remember { mutableIntStateOf(base.priority) }
+    var repeat by remember { mutableStateOf(base.repeat) }
+    var listName by remember { mutableStateOf(s.lists.firstOrNull { it.id == base.listId }?.name ?: "Personal") }
+    var error by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) { if (isNew) { delay(300); runCatching { focus.requestFocus() } } }
+
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = p.accent, unfocusedBorderColor = p.track,
+        focusedTextColor = p.ink, unfocusedTextColor = p.ink, cursorColor = p.accent,
+        focusedLabelColor = p.accent, unfocusedLabelColor = p.soft,
+    )
+
+    fun save() {
+        if (text.isBlank()) { error = true; return }
+        val day = if (repeat != Repeat.NONE && dueDay == null) today else dueDay
+        onSave(
+            base.copy(
+                text = text, notes = notes, dueDay = day, dueMinute = if (day == null) null else dueMinute,
+                remind = if (day == null) Remind.OFF else remind, priority = priority, repeat = repeat,
+            ),
+            listName,
+        )
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheet,
+        containerColor = if (p.glass) Color(0xFF2B2350) else p.ground,
+        contentColor = p.ink,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding()
+                .padding(horizontal = 20.dp).padding(bottom = 16.dp),
+        ) {
+            Text(if (isNew) "New task" else "Edit task", color = p.soft, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
+                value = text, onValueChange = { text = it; error = false },
+                placeholder = { Text("What do you need to do?", color = p.soft) },
+                isError = error,
+                supportingText = if (error) ({ Text("Type a task first", color = HighColor) }) else null,
+                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Medium),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                shape = RoundedCornerShape(14.dp), colors = fieldColors,
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = notes, onValueChange = { notes = it },
+                placeholder = { Text("Notes", color = p.soft) }, minLines = 2,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                shape = RoundedCornerShape(14.dp), colors = fieldColors, modifier = Modifier.fillMaxWidth(),
+            )
+
+            Label(R.drawable.ic_clock, "Due")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SelChip("Today", dueDay == today, { dueDay = today })
+                SelChip("Tomorrow", dueDay == today + 1, { dueDay = today + 1 })
+                SelChip("Next week", dueDay == today + 7, { dueDay = today + 7 })
+                val custom = dueDay != null && dueDay !in listOf(today, today + 1, today + 7)
+                SelChip(if (custom) dayLabel(dueDay!!, today) else "Pick date", custom, {
+                    val d = LocalDate.ofEpochDay(dueDay ?: today)
+                    DatePickerDialog(context, { _, y, m, day -> dueDay = LocalDate.of(y, m + 1, day).toEpochDay() }, d.year, d.monthValue - 1, d.dayOfMonth).show()
+                })
+                SelChip("No date", dueDay == null, { dueDay = null; repeat = Repeat.NONE })
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SelChip(timeLabel(dueMinute), dueMinute != null, {
+                    val m = dueMinute ?: (18 * 60)
+                    TimePickerDialog(context, { _, h, min -> dueMinute = h * 60 + min }, m / 60, m % 60, false).show()
+                }, enabled = dueDay != null)
+                if (dueMinute != null) SelChip("Clear time", false, { dueMinute = null })
+            }
+
+            Label(R.drawable.ic_bell, "Reminder")
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Remind.options.forEach { r -> SelChip(remindLabel(r), remind == r, { remind = r }, enabled = dueDay != null) }
+            }
+
+            Label(R.drawable.ic_flag, "Priority")
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (p.glass) Color.White.copy(alpha = 0.1f) else p.box)) {
+                listOf(Priority.LOW to "Low", Priority.NORMAL to "Normal", Priority.HIGH to "High").forEach { (v, name) ->
+                    val on = priority == v
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                            .background(if (on) (if (v == Priority.HIGH) HighColor else p.accent) else Color.Transparent)
+                            .clickable { priority = v }.padding(vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(name, color = if (on) (if (v == Priority.HIGH) Color.White else p.onAccent) else p.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text("+${Rules.xpFor(v)} XP", color = if (on) (if (v == Priority.HIGH) Color.White else p.onAccent) else p.soft, fontSize = 12.sp)
+                    }
+                }
+            }
+
+            Label(R.drawable.ic_list, "List")
+            OutlinedTextField(
+                value = listName, onValueChange = { listName = it },
+                singleLine = true, placeholder = { Text("Personal", color = p.soft) },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                shape = RoundedCornerShape(14.dp), colors = fieldColors, modifier = Modifier.fillMaxWidth(),
+            )
+            val typed = listName.trim()
+            val matches = s.lists.filter { typed.isEmpty() || it.name.contains(typed, ignoreCase = true) }
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                matches.forEach { l -> SelChip(l.name, l.name.equals(typed, true), { listName = l.name }, dot = Color(l.color)) }
+                if (typed.isNotEmpty() && s.lists.none { it.name.equals(typed, true) }) {
+                    Text("New list: $typed", color = p.soft, fontSize = 13.sp, modifier = Modifier.align(Alignment.CenterVertically))
+                }
+            }
+
+            Label(R.drawable.ic_repeat, "Repeat")
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Repeat.all.forEach { r -> SelChip(repeatLabel(r), repeat == r, { repeat = r; if (r != Repeat.NONE && dueDay == null) dueDay = today }) }
+            }
+
+            Spacer(Modifier.height(20.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!isNew) {
+                    IconButton(onClick = { onDelete(base.id) }) { Icon(Icons.Filled.Delete, contentDescription = "Delete task", tint = HighColor) }
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(
+                    "Save",
+                    color = p.onAccent, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(p.accent).clickable { save() }.padding(vertical = 14.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Label(icon: Int, text: String) {
+    val p = LocalPalette.current
+    Row(Modifier.padding(top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(icon), null, tint = p.soft, modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(text, color = p.soft, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    }
+}

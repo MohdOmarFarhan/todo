@@ -1,0 +1,225 @@
+package com.prismtechbd.leveluptodo.ui
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.prismtechbd.leveluptodo.R
+import com.prismtechbd.leveluptodo.data.Celebration
+import com.prismtechbd.leveluptodo.data.Remind
+import com.prismtechbd.leveluptodo.data.Repeat
+import com.prismtechbd.leveluptodo.data.Rules
+import com.prismtechbd.leveluptodo.data.Store
+import com.prismtechbd.leveluptodo.data.Task
+import com.prismtechbd.leveluptodo.data.TodoState
+import com.prismtechbd.leveluptodo.data.ToggleResult
+import com.prismtechbd.leveluptodo.reminders.Reminders
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private sealed interface Sheet {
+    data object New : Sheet
+    data class Edit(val task: Task) : Sheet
+}
+
+@Composable
+fun AppScreen(addRequest: Int, openTask: Long?) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val p = LocalPalette.current
+    val state by Store.flow(context).collectAsState(initial = null)
+    val snack = remember { SnackbarHostState() }
+
+    var tab by remember { mutableIntStateOf(0) }
+    var sheet by remember { mutableStateOf<Sheet?>(null) }
+    var confetti by remember { mutableIntStateOf(0) }
+    var levelShown by remember { mutableIntStateOf(0) }
+
+    val notifyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    fun askNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) notifyLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    LaunchedEffect(Unit) { Store.refresh(context) }
+    LaunchedEffect(addRequest) { if (addRequest > 0) { tab = 0; sheet = Sheet.New } }
+    LaunchedEffect(openTask, state != null) {
+        val t = state?.tasks?.firstOrNull { it.id == openTask }
+        if (t != null) { tab = 0; sheet = Sheet.Edit(t) }
+    }
+    LaunchedEffect(levelShown) { if (levelShown > 0) { delay(2800); levelShown = 0 } }
+    BackHandler(enabled = tab != 0) { tab = 0 }
+
+    /** Applies a change; if [undoLabel] is set, offers Undo, which puts back the state from before. */
+    fun change(undoLabel: String?, block: (TodoState) -> TodoState) {
+        scope.launch {
+            val before = Store.current(context)
+            Store.update(context, block)
+            if (undoLabel != null) {
+                snack.currentSnackbarData?.dismiss()
+                val r = snack.showSnackbar(undoLabel, actionLabel = "Undo", duration = SnackbarDuration.Short)
+                if (r == SnackbarResult.ActionPerformed) Store.update(context) { before }
+            }
+        }
+    }
+
+    fun message(text: String) { scope.launch { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(text) } }
+
+    fun toggle(id: Long) {
+        scope.launch {
+            val before = Store.current(context)
+            var result: ToggleResult? = null
+            val after = Store.update(context) { cur -> Rules.toggle(cur, id).also { result = it }.state }
+            val r = result ?: return@launch
+            if (after.haptics) when (r.celebration) {
+                Celebration.TASK -> haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                Celebration.ALL_DONE, Celebration.LEVEL_UP -> haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                else -> Unit
+            }
+            if (after.confetti && (r.celebration == Celebration.ALL_DONE || r.celebration == Celebration.LEVEL_UP)) confetti++
+            if (r.celebration == Celebration.LEVEL_UP) levelShown = r.level
+            val t = after.tasks.firstOrNull { it.id == id } ?: return@launch
+            val label = when {
+                t.done && t.repeat != Repeat.NONE -> "Done · back ${dayLabel(Rules.nextDate(Rules.today(), t.repeat), Rules.today()).lowercase()}"
+                t.done -> "Done · +${t.xpGiven} XP"
+                else -> "Marked not done"
+            }
+            snack.currentSnackbarData?.dismiss()
+            if (snack.showSnackbar(label, actionLabel = "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+                Store.update(context) { before }
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(p.ground)) {
+        if (p.glass) GlassBackdrop()
+        val s = state
+        Scaffold(
+            containerColor = Color.Transparent,
+            snackbarHost = {
+                SnackbarHost(snack) { data ->
+                    Snackbar(data, containerColor = p.ink, contentColor = p.ground, actionColor = if (p.glass) Color(0xFFFFC25C) else p.box, shape = RoundedCornerShape(14.dp))
+                }
+            },
+            floatingActionButton = {
+                if (tab == 0) FloatingActionButton(onClick = { sheet = Sheet.New }, containerColor = p.accent, contentColor = p.onAccent, shape = RoundedCornerShape(18.dp)) {
+                    Icon(Icons.Filled.Add, contentDescription = "Add task")
+                }
+            },
+            bottomBar = {
+                NavigationBar(containerColor = if (p.glass) Color.White.copy(alpha = 0.12f) else p.ground, tonalElevation = 0.dp) {
+                    val colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = p.onAccent, selectedTextColor = p.ink, indicatorColor = p.accent,
+                        unselectedIconColor = p.soft, unselectedTextColor = p.soft,
+                    )
+                    NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Filled.List, null) }, label = { Text("Tasks") }, colors = colors)
+                    NavigationBarItem(tab == 1, { tab = 1 }, icon = { Icon(painterResource(R.drawable.ic_stats), null) }, label = { Text("Stats") }, colors = colors)
+                    NavigationBarItem(tab == 2, { tab = 2 }, icon = { Icon(Icons.Filled.Settings, null) }, label = { Text("Settings") }, colors = colors)
+                }
+            },
+        ) { pad ->
+            Box(Modifier.fillMaxSize().padding(pad)) {
+                if (s != null) when (tab) {
+                    0 -> TasksTab(
+                        s,
+                        onToggle = ::toggle,
+                        onDelete = { id -> change("Task deleted") { Rules.delete(it, id) } },
+                        onEdit = { sheet = Sheet.Edit(it) },
+                        onClear = { change("Finished tasks cleared") { Rules.clearDone(it) } },
+                    )
+                    1 -> StatsTab(s)
+                    else -> SettingsTab(
+                        s,
+                        onChange = { block, msg -> scope.launch { Store.update(context, block); if (msg != null) message(msg) } },
+                        onMessage = ::message,
+                        askNotifications = ::askNotifications,
+                    )
+                }
+            }
+        }
+
+        Confetti(trigger = confetti)
+        AnimatedVisibility(
+            visible = levelShown > 0,
+            enter = scaleIn(initialScale = 0.6f, animationSpec = spring(dampingRatio = 0.5f)) + fadeIn(),
+            exit = scaleOut(targetScale = 0.9f) + fadeOut(),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            Column(
+                Modifier.clip(RoundedCornerShape(28.dp)).background(p.accent).padding(horizontal = 36.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("Level up", color = p.onAccent.copy(alpha = 0.8f), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text("Level $levelShown", color = p.onAccent, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        val sh = sheet
+        if (sh != null && s != null) {
+            TaskSheet(
+                s,
+                task = (sh as? Sheet.Edit)?.task?.let { e -> s.tasks.firstOrNull { it.id == e.id } ?: e },
+                onSave = { draft, listName ->
+                    sheet = null
+                    if (draft.remind != Remind.OFF) {
+                        if (!Reminders.canNotify(context)) askNotifications()
+                        else if (!Reminders.canExact(context)) message("Reminders may be a few minutes late. Turn on On-time alarms in Settings.")
+                    }
+                    change(null) { Rules.save(it, draft, listName) }
+                },
+                onDelete = { id -> sheet = null; change("Task deleted") { Rules.delete(it, id) } },
+                onDismiss = { sheet = null },
+            )
+        }
+    }
+}

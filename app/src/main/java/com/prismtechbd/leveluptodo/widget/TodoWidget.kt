@@ -44,6 +44,7 @@ import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import androidx.glance.text.TextDecoration
 import androidx.glance.unit.ColorProvider
 import com.prismtechbd.leveluptodo.MainActivity
 import com.prismtechbd.leveluptodo.R
@@ -104,18 +105,25 @@ private fun WidgetContent(context: Context, s: TodoState) {
     val compact = size.height < 150.dp
     val narrow = size.width < 200.dp
 
-    val left = s.tasks.count { !it.done }
-    val done = s.tasks.size - left
-    val allDone = s.tasks.isNotEmpty() && left == 0
+    val today = Rules.today()
+    val todays = s.tasks.filter { Rules.isToday(it, today) }
+    val left = todays.count { !it.done }
+    val done = s.tasks.count { it.done }
+    val allDone = todays.isNotEmpty() && left == 0
     val party = Rules.partyActive(s)
     val glow = allDone || party
     val level = Rules.level(s.xp)
     val into = Rules.into(s.xp)
-    val streak = Rules.streak(s.log)
+    val streak = Rules.streak(s, today)
+    val shown = s.tasks.filter { !it.done && it.dueDay != null && it.dueDay <= today }
+        .sortedWith(compareBy<com.prismtechbd.leveluptodo.data.Task> { it.dueMinute ?: Int.MAX_VALUE }.thenByDescending { it.priority }) +
+        s.tasks.filter { !it.done && it.dueDay == null }.sortedByDescending { it.priority } +
+        s.tasks.filter { it.done && it.doneDay == today }
+    val high = ColorProvider(Color(0xFFD9483B))
 
     val hero = when {
         allDone -> "All done"
-        s.tasks.isEmpty() -> "0 tasks"
+        left == 0 -> "Nothing due"
         else -> "$left to go"
     }
     val meta = if (party) "Level ${s.partyLevel} reached" else "Level $level · $into/${Rules.PER_LEVEL} XP"
@@ -184,11 +192,11 @@ private fun WidgetContent(context: Context, s: TodoState) {
         }
         Spacer(GlanceModifier.height(8.dp))
 
-        if (s.tasks.isEmpty()) {
-            Text(text = "No tasks yet", style = TextStyle(color = soft, fontSize = 14.sp))
+        if (shown.isEmpty()) {
+            Text(text = "Nothing due today", style = TextStyle(color = soft, fontSize = 14.sp))
         } else {
             LazyColumn(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
-                items(s.tasks, itemId = { it.id }) { task ->
+                items(shown, itemId = { it.id }) { task ->
                     Row(
                         modifier = GlanceModifier
                             .fillMaxWidth()
@@ -209,15 +217,23 @@ private fun WidgetContent(context: Context, s: TodoState) {
                         } else {
                             Image(
                                 ImageProvider(R.drawable.ic_ring), contentDescription = "Not done",
-                                colorFilter = ColorFilter.tint(soft), modifier = GlanceModifier.size(22.dp),
+                                colorFilter = ColorFilter.tint(if (task.priority == 2) high else soft), modifier = GlanceModifier.size(22.dp),
                             )
                         }
                         Spacer(GlanceModifier.width(10.dp))
-                        Text(
-                            text = task.text,
-                            style = TextStyle(color = if (task.done) soft else ink, fontSize = 14.sp),
-                            maxLines = 2,
-                        )
+                        Column(modifier = GlanceModifier.defaultWeight()) {
+                            Text(
+                                text = task.text,
+                                style = TextStyle(color = if (task.done) soft else ink, fontSize = 14.sp, textDecoration = if (task.done) TextDecoration.LineThrough else TextDecoration.None),
+                                maxLines = 2,
+                            )
+                            val time = task.dueMinute
+                            if (time != null && !task.done) {
+                                val h = time / 60
+                                val label = "%d:%02d %s".format(if (h % 12 == 0) 12 else h % 12, time % 60, if (h < 12) "AM" else "PM")
+                                Text(text = label, style = TextStyle(color = soft, fontSize = 12.sp), maxLines = 1)
+                            }
+                        }
                     }
                 }
             }

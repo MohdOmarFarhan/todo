@@ -1,0 +1,266 @@
+package com.prismtechbd.leveluptodo.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.prismtechbd.leveluptodo.R
+import com.prismtechbd.leveluptodo.data.Remind
+import com.prismtechbd.leveluptodo.data.Rules
+import com.prismtechbd.leveluptodo.data.Store
+import com.prismtechbd.leveluptodo.data.Themes
+import com.prismtechbd.leveluptodo.data.TodoState
+import com.prismtechbd.leveluptodo.reminders.Reminders
+import java.time.LocalDate
+
+private sealed interface Ask {
+    data object Theme : Ask
+    data object Lists : Ask
+    data object DefaultRemind : Ask
+    data object WeekStart : Ask
+    data class Confirm(val title: String, val text: String, val button: String, val danger: Boolean, val change: (TodoState) -> TodoState, val done: String, val twice: Boolean = false) : Ask
+    data class Restore(val state: TodoState) : Ask
+}
+
+@Composable
+fun SettingsTab(
+    s: TodoState,
+    onChange: ((TodoState) -> TodoState, String?) -> Unit,
+    onMessage: (String) -> Unit,
+    askNotifications: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    var ask by remember { mutableStateOf<Ask?>(null) }
+    var permTick by remember { mutableStateOf(0) }
+
+    val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) runCatching {
+            context.contentResolver.openOutputStream(uri)!!.use { it.write(Store.encode(s).toByteArray()) }
+            onMessage("Backup saved")
+        }.onFailure { onMessage("Couldn't save the backup") }
+    }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching {
+            val text = context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
+            val state = Store.json.decodeFromString(TodoState.serializer(), text)
+            ask = Ask.Restore(state)
+        }.onFailure { onMessage("That file isn't a Level Up To-Do backup") }
+    }
+
+    val notifyOk = remember(permTick) { Reminders.canNotify(context) }
+    val exactOk = remember(permTick) { Reminders.canExact(context) }
+    val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "" }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        Text("Settings", color = p.ink, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp))
+
+        SectionLabel("Appearance")
+        Column(Modifier.fillMaxWidth().group(p)) {
+            SetRow(R.drawable.ic_palette, "Theme", Themes.byId(s.theme).name) { ask = Ask.Theme }
+        }
+
+        SectionLabel("Tasks")
+        Column(Modifier.fillMaxWidth().group(p)) {
+            SetRow(R.drawable.ic_list, "Manage lists", "${s.lists.size}") { ask = Ask.Lists }
+            SetRow(R.drawable.ic_bell, "Default reminder", remindLabel(s.defaultRemind)) { ask = Ask.DefaultRemind }
+            SetRow(R.drawable.ic_stats, "Week starts on", weekName(s.weekStart)) { ask = Ask.WeekStart }
+            ToggleRow(R.drawable.ic_tick, "Vibration", s.haptics) { v -> onChange({ it.copy(haptics = v) }, null) }
+            ToggleRow(R.drawable.ic_flame, "Confetti", s.confetti) { v -> onChange({ it.copy(confetti = v) }, null) }
+        }
+
+        SectionLabel("Reminders")
+        Column(Modifier.fillMaxWidth().group(p)) {
+            SetRow(R.drawable.ic_bell, "Notifications", if (notifyOk) "Allowed" else "Off · tap to allow", warn = !notifyOk) {
+                if (!notifyOk) { askNotifications(); permTick++ } else openAppSettings(context)
+            }
+            SetRow(R.drawable.ic_clock, "On-time alarms", if (exactOk) "Allowed" else "Off · tap to allow", warn = !exactOk) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))) }
+                }
+                permTick++
+            }
+            SetRow(null, "Reminders not arriving?", "Allow background activity", icon = Icons.Filled.Info) { openAppSettings(context) }
+        }
+
+        SectionLabel("Your data")
+        Column(Modifier.fillMaxWidth().group(p)) {
+            SetRow(R.drawable.ic_download, "Back up to file", null) { backup.launch("LevelUpTodo-backup-${LocalDate.now()}.json") }
+            SetRow(R.drawable.ic_upload, "Restore from file", null) { restore.launch(arrayOf("application/json", "text/plain", "*/*")) }
+            SetRow(R.drawable.ic_flame, "Reset streak", null) {
+                ask = Ask.Confirm("Reset streak?", "Your streak goes back to 0. Your history and stats stay.", "Reset", false, Rules::resetStreak, "Streak reset")
+            }
+            SetRow(null, "Reset XP and level", null, icon = Icons.Filled.Refresh) {
+                ask = Ask.Confirm("Reset XP and level?", "You go back to Level 1 with 0 XP. Tasks and streak stay.", "Reset", false, Rules::resetXp, "XP reset")
+            }
+            SetRow(R.drawable.ic_clear_done, "Delete completed tasks", null) {
+                ask = Ask.Confirm("Delete completed tasks?", "Ticked tasks are removed now. They still count in your stats.", "Delete", false, Rules::deleteCompleted, "Completed tasks deleted")
+            }
+            SetRow(null, "Erase everything", null, icon = Icons.Filled.Delete, danger = true) {
+                ask = Ask.Confirm("Erase everything?", "All tasks, lists, XP, streak and history will be deleted. Make a backup first if you might want them back.", "Continue", true, Rules::eraseAll, "Everything erased", twice = true)
+            }
+        }
+
+        SectionLabel("About")
+        Column(Modifier.fillMaxWidth().group(p)) {
+            SetRow(null, "Level Up To-Do", "Version $version", icon = Icons.Filled.Info) {}
+        }
+    }
+
+    when (val a = ask) {
+        Ask.Theme -> ThemeDialog(s.theme, onPick = { id -> ask = null; onChange({ it.copy(theme = id) }, null) }, onDismiss = { ask = null })
+        Ask.DefaultRemind -> PickDialog(
+            "Default reminder", Remind.options.map { remindLabel(it) to (it == s.defaultRemind) },
+            onPick = { i -> ask = null; onChange({ it.copy(defaultRemind = Remind.options[i]) }, null) }, onDismiss = { ask = null },
+        )
+        Ask.WeekStart -> {
+            val days = listOf(6, 7, 1)
+            PickDialog("Week starts on", days.map { weekName(it) to (it == s.weekStart) },
+                onPick = { i -> ask = null; onChange({ it.copy(weekStart = days[i]) }, null) }, onDismiss = { ask = null })
+        }
+        Ask.Lists -> ListsDialog(s, onChange, onDismiss = { ask = null })
+        is Ask.Confirm -> ConfirmDialog(a.title, a.text, a.button, danger = a.danger,
+            onConfirm = {
+                if (a.twice) ask = Ask.Confirm("Are you sure?", "This can't be undone.", "Erase", true, a.change, a.done)
+                else { ask = null; onChange(a.change, a.done) }
+            },
+            onDismiss = { ask = null })
+        is Ask.Restore -> ConfirmDialog(
+            "Restore this backup?",
+            "It has ${a.state.tasks.size} tasks and ${a.state.xp} XP. It replaces everything in the app now.",
+            "Restore", danger = true,
+            onConfirm = { ask = null; onChange({ a.state }, "Backup restored") },
+            onDismiss = { ask = null },
+        )
+        null -> Unit
+    }
+}
+
+private fun weekName(d: Int) = when (d) { 6 -> "Saturday"; 7 -> "Sunday"; else -> "Monday" }
+
+private fun openAppSettings(context: android.content.Context) {
+    runCatching {
+        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
+
+@Composable
+private fun SetRow(res: Int?, title: String, value: String?, icon: ImageVector? = null, warn: Boolean = false, danger: Boolean = false, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        val tint = if (danger) HighColor else p.accent
+        when {
+            res != null -> Icon(painterResource(res), null, tint = tint, modifier = Modifier.size(20.dp))
+            icon != null -> Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Text(title, color = if (danger) HighColor else p.ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        if (warn) { Icon(Icons.Filled.Warning, null, tint = HighColor, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)) }
+        if (value != null) Text(value, color = if (warn) HighColor else p.soft, fontSize = 14.sp)
+        else Icon(Icons.Filled.KeyboardArrowRight, null, tint = p.soft)
+    }
+}
+
+@Composable
+private fun ToggleRow(res: Int, title: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxWidth().clickable { onChange(!value) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(res), null, tint = p.accent, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(title, color = p.ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        Switch(
+            checked = value, onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(checkedThumbColor = p.onAccent, checkedTrackColor = p.accent, uncheckedThumbColor = p.soft, uncheckedTrackColor = p.track, uncheckedBorderColor = p.soft),
+        )
+    }
+}
+
+@Composable
+private fun ListsDialog(s: TodoState, onChange: ((TodoState) -> TodoState, String?) -> Unit, onDismiss: () -> Unit) {
+    val p = LocalPalette.current
+    var editing by remember { mutableStateOf<Long?>(null) }
+    var name by remember { mutableStateOf("") }
+    var deleting by remember { mutableStateOf<Long?>(null) }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(Modifier.clip(RoundedCornerShape(28.dp)).background(if (p.glass) Color(0xFF2B2350) else p.ground).verticalScroll(rememberScrollState()).padding(vertical = 18.dp)) {
+            Text("Lists", color = p.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
+            Text("Tap a colour to change it. New lists are made by typing a name when you add a task.", color = p.soft, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 24.dp))
+            Spacer(Modifier.height(8.dp))
+            s.lists.forEach { l ->
+                val count = s.tasks.count { it.listId == l.id && !it.done }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(40.dp).clip(CircleShape).clickable { onChange({ Rules.recolorList(it, l.id) }, null) }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(20.dp).clip(CircleShape).background(Color(l.color)))
+                    }
+                    if (editing == l.id) {
+                        OutlinedTextField(
+                            value = name, onValueChange = { name = it }, singleLine = true, modifier = Modifier.weight(1f),
+                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = p.accent, unfocusedBorderColor = p.track, focusedTextColor = p.ink, unfocusedTextColor = p.ink, cursorColor = p.accent),
+                        )
+                        Text("Save", color = p.accent, fontWeight = FontWeight.Bold, modifier = Modifier.clickable {
+                            onChange({ Rules.renameList(it, l.id, name) }, null); editing = null
+                        }.padding(12.dp))
+                    } else {
+                        Column(Modifier.weight(1f).clickable { editing = l.id; name = l.name }.padding(vertical = 8.dp)) {
+                            Text(l.name, color = p.ink, fontSize = 16.sp)
+                            Text("$count open · tap to rename", color = p.soft, fontSize = 12.sp)
+                        }
+                        if (l.id != 1L) IconButton(onClick = { deleting = l.id }) { Icon(Icons.Filled.Delete, contentDescription = "Delete list", tint = p.soft) }
+                    }
+                }
+            }
+        }
+    }
+    deleting?.let { id ->
+        val l = s.lists.first { it.id == id }
+        ConfirmDialog("Delete \"${l.name}\"?", "Its tasks move to Personal.", "Delete", danger = true,
+            onConfirm = { deleting = null; onChange({ Rules.deleteList(it, id) }, "List deleted") }, onDismiss = { deleting = null })
+    }
+}
