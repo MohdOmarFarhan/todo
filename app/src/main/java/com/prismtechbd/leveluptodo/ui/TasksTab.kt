@@ -74,10 +74,21 @@ private sealed interface Filter {
 }
 
 @Composable
-fun TasksTab(s: TodoState, onToggle: (Long) -> Unit, onDelete: (Long) -> Unit, onEdit: (Task) -> Unit, onClear: () -> Unit) {
+fun TasksTab(
+    s: TodoState,
+    onToggle: (Long) -> Unit,
+    onDelete: (Long) -> Unit,
+    onEdit: (Task) -> Unit,
+    onClear: () -> Unit,
+    onAdd: () -> Unit,
+    onBreak: (String) -> Unit,
+    onEndBreak: () -> Unit,
+    onDismissNotice: () -> Unit,
+) {
     val p = LocalPalette.current
     val today = Rules.today()
     var filter by remember { mutableStateOf<Filter>(Filter.All) }
+    var askBreak by remember { mutableStateOf(false) }
     val lists = s.lists.associateBy { it.id }
 
     fun inFilter(t: Task) = (filter as? Filter.InList)?.let { t.listId == it.id } ?: true
@@ -91,9 +102,31 @@ fun TasksTab(s: TodoState, onToggle: (Long) -> Unit, onDelete: (Long) -> Unit, o
     val showToday = filter != Filter.Upcoming
     val showUpcoming = filter != Filter.Today
     val showNoDate = filter == Filter.All || filter is Filter.InList
+    val onBreakToday = Rules.onBreak(s, today)
+    val planned = Rules.plannedToday(s, today)
 
     Column(Modifier.fillMaxSize()) {
-        Header(s, today, onClear)
+        Header(s, today, onClear, onTakeBreak = { askBreak = true }, onEndBreak = onEndBreak)
+
+        // Banners: a day off, a freeze that saved the streak, or an empty day.
+        when {
+            onBreakToday -> Banner(
+                "Taking today off" + (s.breaks[today]?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""),
+                "Your streak is paused, not broken. Today's tasks moved to tomorrow.",
+                Color(0xFF2E7D4F), "Undo", onEndBreak,
+            )
+            s.freezeNotice == today -> Banner(
+                "A streak freeze saved your streak",
+                "You missed a day, so a freeze covered it. ${s.freezes} left.",
+                Color(0xFF3D7DD8), "OK", onDismissNotice,
+            )
+            planned == 0 && filter != Filter.Upcoming -> Banner(
+                "No tasks today?",
+                "Plan your day, or take today off to keep your streak safe.",
+                p.accent, "Take today off", { askBreak = true }, secondLabel = "Add a task", onSecond = onAdd,
+            )
+        }
+
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -139,53 +172,131 @@ fun TasksTab(s: TodoState, onToggle: (Long) -> Unit, onDelete: (Long) -> Unit, o
             }
         }
     }
+
+    if (askBreak) {
+        val reasons = listOf("No reason", "Sick", "Travel", "Family", "Rest", "Exam break")
+        PickDialog(
+            title = "Take today off?",
+            options = reasons.map { it to false },
+            onPick = { i -> askBreak = false; onBreak(if (i == 0) "" else reasons[i]) },
+            onDismiss = { askBreak = false },
+        )
+    }
 }
 
 @Composable
-private fun Header(s: TodoState, today: Long, onClear: () -> Unit) {
+private fun Banner(title: String, text: String, color: Color, action: String, onAction: () -> Unit, secondLabel: String? = null, onSecond: () -> Unit = {}) {
     val p = LocalPalette.current
-    val todays = s.tasks.filter { Rules.isToday(it, today) }
-    val left = todays.count { !it.done }
-    val doneToday = s.tasks.count { it.done }
-    val allDone = todays.isNotEmpty() && left == 0
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(16.dp)).background(color.copy(alpha = if (p.glass) 0.35f else 0.16f))
+            .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 4.dp),
+    ) {
+        Text(title, color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(text, color = p.soft, fontSize = 13.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            if (secondLabel != null) androidx.compose.material3.TextButton(onClick = onSecond) { Text(secondLabel, color = p.ink, fontWeight = FontWeight.Bold) }
+            androidx.compose.material3.TextButton(onClick = onAction) { Text(action, color = p.ink, fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+@Composable
+private fun GoalRing(done: Int, planned: Int, size: Int = 76) {
+    val p = LocalPalette.current
+    val frac by animateFloatAsState(if (planned == 0) 0f else (done.toFloat() / planned).coerceIn(0f, 1f), tween(600), label = "ring")
+    Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(Modifier.size(size.dp)) {
+            val stroke = 8.dp.toPx()
+            val inset = stroke / 2
+            val arc = androidx.compose.ui.geometry.Size(this.size.width - stroke, this.size.height - stroke)
+            val tl = androidx.compose.ui.geometry.Offset(inset, inset)
+            drawArc(p.track, 0f, 360f, false, tl, arc, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+            if (frac > 0f) drawArc(p.accent, -90f, 360f * frac, false, tl, arc, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        }
+        if (planned == 0) Text("–", color = p.soft, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        else Text("$done/$planned", color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun Header(s: TodoState, today: Long, onClear: () -> Unit, onTakeBreak: () -> Unit, onEndBreak: () -> Unit) {
+    val p = LocalPalette.current
+    val planned = Rules.plannedToday(s, today)
+    val doneDue = Rules.doneDueToday(s, today)
+    val extra = Rules.extraToday(s, today)
+    val left = planned - doneDue
+    val goal = Rules.goalMet(s, today)
+    val doneAny = s.tasks.count { it.done }
     val party = Rules.partyActive(s)
+    val lvl = Rules.level(s.xp)
+    val onBreak = Rules.onBreak(s, today)
+    var menu by remember { mutableStateOf(false) }
     val hero = when {
-        allDone -> "All done"
-        left == 0 -> "Nothing due"
+        onBreak -> "Day off"
+        goal -> "Goal met"
+        planned == 0 -> "No goal today"
         else -> "$left to go"
     }
+    val sub = when {
+        onBreak -> "Enjoy it. Back tomorrow."
+        goal -> "+${Rules.XP_GOAL} XP goal bonus" + if (extra > 0) " · +$extra extra" else ""
+        planned == 0 -> if (extra > 0) "$extra done anyway" else "Add a task for today"
+        left == 1 -> "1 more to meet today's goal"
+        else -> "$left more to meet today's goal" + if (extra > 0) " · +$extra extra" else ""
+    }
     val progress by animateFloatAsState(
-        targetValue = if (allDone || party) 1f else Rules.into(s.xp) / Rules.PER_LEVEL.toFloat(),
+        targetValue = if (party) 1f else Rules.into(s.xp) / Rules.need(lvl).toFloat(),
         animationSpec = tween(700), label = "xp",
     )
-    Column(Modifier.fillMaxWidth().pane(p).padding(start = if (p.glass) 16.dp else 20.dp, end = 12.dp, top = 8.dp, bottom = 12.dp)) {
+    Column(Modifier.fillMaxWidth().pane(p).padding(start = if (p.glass) 16.dp else 20.dp, end = 4.dp, top = 4.dp, bottom = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_flame), contentDescription = null, tint = p.accent, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(6.dp))
-            Text("${Rules.streak(s, today)}-day streak", color = p.soft, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Text("${Rules.streak(s, today)}-day streak", color = p.soft, fontSize = 15.sp)
+            repeat(s.freezes) { Text(" ❄", color = Color(0xFF3D7DD8), fontSize = 14.sp) }
+            Spacer(Modifier.weight(1f))
             Text(
-                "Level ${Rules.level(s.xp)}",
+                "Lv $lvl · ${Rules.title(lvl)}",
                 color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (p.glass) Color.White.copy(alpha = 0.18f) else p.box).padding(horizontal = 10.dp, vertical = 4.dp),
             )
-            Spacer(Modifier.width(4.dp))
-            androidx.compose.material3.IconButton(onClick = onClear, enabled = doneToday > 0) {
-                Icon(painterResource(R.drawable.ic_clear_done), contentDescription = "Clear finished", tint = if (doneToday > 0) p.ink else p.track, modifier = Modifier.size(22.dp))
+            Box {
+                androidx.compose.material3.IconButton(onClick = { menu = true }) {
+                    Icon(androidx.compose.material.icons.Icons.Filled.MoreVert, contentDescription = "More", tint = p.ink)
+                }
+                androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(if (onBreak) "End day off" else "Take today off") },
+                        onClick = { menu = false; if (onBreak) onEndBreak() else onTakeBreak() },
+                    )
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text("Clear finished tasks") }, enabled = doneAny > 0,
+                        onClick = { menu = false; onClear() },
+                    )
+                }
             }
         }
-        AnimatedContent(
-            targetState = hero,
-            transitionSpec = { (slideInVertically { it / 2 } + fadeIn()) togetherWith (slideOutVertically { -it / 2 } + fadeOut()) },
-            label = "hero",
-        ) { text -> Text(text, color = p.ink, fontSize = 36.sp, fontWeight = FontWeight.Bold) }
-        Text(
-            if (party) "Level ${s.partyLevel} reached" else "${Rules.into(s.xp)}/${Rules.PER_LEVEL} XP to level ${Rules.level(s.xp) + 1}",
-            color = if (party) p.accent else p.soft, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-        )
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth().padding(end = 8.dp).height(8.dp).clip(CircleShape).background(p.track)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            GoalRing(doneDue, planned)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                AnimatedContent(
+                    targetState = hero,
+                    transitionSpec = { (slideInVertically { it / 2 } + fadeIn()) togetherWith (slideOutVertically { -it / 2 } + fadeOut()) },
+                    label = "hero",
+                ) { text -> Text(text, color = p.ink, fontSize = 30.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+                Text(sub, color = if (goal) p.accent else p.soft, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.fillMaxWidth().padding(end = 16.dp).height(8.dp).clip(CircleShape).background(p.track)) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(progress.coerceAtLeast(0.03f)).clip(CircleShape).background(p.accent))
         }
+        Text(
+            if (party) "Level ${s.partyLevel} reached" else "${Rules.into(s.xp)}/${Rules.need(lvl)} XP to level ${lvl + 1}",
+            color = if (party) p.accent else p.soft, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
 

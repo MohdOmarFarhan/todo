@@ -114,10 +114,15 @@ fun SettingsTab(
             SetRow(R.drawable.ic_stats, "Week starts on", weekName(s.weekStart)) { ask = Ask.WeekStart }
             ToggleRow(R.drawable.ic_tick, "Vibration", s.haptics) { v -> onChange({ it.copy(haptics = v) }, null) }
             ToggleRow(R.drawable.ic_flame, "Confetti", s.confetti) { v -> onChange({ it.copy(confetti = v) }, null) }
+            ToggleRow(R.drawable.ic_bell, "Sounds", s.sounds) { v -> onChange({ it.copy(sounds = v) }, null) }
         }
 
         SectionLabel("Reminders")
         Column(Modifier.fillMaxWidth().group(p)) {
+            ToggleRow(R.drawable.ic_clock, "Morning check-in", s.checkin) { v -> onChange({ it.copy(checkin = v) }, null) }
+            if (s.checkin) SetRow(null, "Check-in time", timeLabel(s.checkinMinute), icon = Icons.Filled.Info) {
+                android.app.TimePickerDialog(context, { _, h, m -> onChange({ it.copy(checkinMinute = h * 60 + m) }, null) }, s.checkinMinute / 60, s.checkinMinute % 60, false).show()
+            }
             SetRow(R.drawable.ic_bell, "Notifications", if (notifyOk) "Allowed" else "Off · tap to allow", warn = !notifyOk) {
                 if (!notifyOk) { askNotifications(); permTick++ } else openAppSettings(context)
             }

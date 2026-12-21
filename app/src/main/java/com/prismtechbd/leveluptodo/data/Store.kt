@@ -37,7 +37,7 @@ object Store {
         val app = context.applicationContext
         var result = TodoState()
         app.todoStore.edit { prefs ->
-            result = Rules.normalize(change(Rules.normalize(decode(prefs[KEY]))))
+            result = Rules.applyBadges(Rules.normalize(change(Rules.normalize(decode(prefs[KEY])))))
             prefs[KEY] = encode(result)
         }
         runCatching { Reminders.scheduleAll(app, result) }

@@ -106,12 +106,14 @@ private fun WidgetContent(context: Context, s: TodoState) {
     val narrow = size.width < 200.dp
 
     val today = Rules.today()
-    val todays = s.tasks.filter { Rules.isToday(it, today) }
-    val left = todays.count { !it.done }
+    val planned = Rules.plannedToday(s, today)
+    val doneDue = Rules.doneDueToday(s, today)
+    val left = planned - doneDue
     val done = s.tasks.count { it.done }
-    val allDone = todays.isNotEmpty() && left == 0
+    val goal = Rules.goalMet(s, today)
+    val off = Rules.onBreak(s, today)
     val party = Rules.partyActive(s)
-    val glow = allDone || party
+    val glow = party
     val level = Rules.level(s.xp)
     val into = Rules.into(s.xp)
     val streak = Rules.streak(s, today)
@@ -122,11 +124,16 @@ private fun WidgetContent(context: Context, s: TodoState) {
     val high = ColorProvider(Color(0xFFD9483B))
 
     val hero = when {
-        allDone -> "All done"
-        left == 0 -> "Nothing due"
+        off -> "Day off"
+        goal -> "Goal met"
+        planned == 0 -> "No goal today"
         else -> "$left to go"
     }
-    val meta = if (party) "Level ${s.partyLevel} reached" else "Level $level · $into/${Rules.PER_LEVEL} XP"
+    val meta = when {
+        party -> "Level ${s.partyLevel} reached"
+        planned > 0 -> "Goal $doneDue/$planned · Lv $level ${Rules.title(level)}"
+        else -> "Lv $level ${Rules.title(level)} · $into/${Rules.need(level)} XP"
+    }
     val openAdd = actionStartActivity(
         Intent(context, MainActivity::class.java)
             .putExtra(MainActivity.EXTRA_ADD, true)
@@ -184,7 +191,7 @@ private fun WidgetContent(context: Context, s: TodoState) {
             Text(text = meta, style = TextStyle(color = if (party) accent else soft, fontSize = 12.sp), maxLines = 1)
             Spacer(GlanceModifier.height(8.dp))
             LinearProgressIndicator(
-                progress = if (glow) 1f else into / Rules.PER_LEVEL.toFloat(),
+                progress = if (glow) 1f else if (planned > 0) doneDue / planned.toFloat() else into / Rules.need(level).toFloat(),
                 modifier = GlanceModifier.fillMaxWidth().height(6.dp).cornerRadius(3.dp),
                 color = accent,
                 backgroundColor = track,

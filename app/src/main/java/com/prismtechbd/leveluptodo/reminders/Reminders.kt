@@ -32,6 +32,9 @@ object Reminders {
     const val ACTION_DONE = "com.prismtechbd.leveluptodo.DONE"
     const val ACTION_SNOOZE = "com.prismtechbd.leveluptodo.SNOOZE"
     private const val ACTION_MIDNIGHT = "com.prismtechbd.leveluptodo.MIDNIGHT"
+    const val ACTION_CHECKIN = "com.prismtechbd.leveluptodo.CHECKIN"
+    const val ACTION_BREAK = "com.prismtechbd.leveluptodo.BREAK"
+    const val CHECKIN_ID = 900_001
     private const val PREFS = "reminders"
     private const val KEY_IDS = "scheduled"
 
@@ -65,11 +68,55 @@ object Reminders {
         val now = System.currentTimeMillis()
         val ids = mutableSetOf<String>()
         s.tasks.forEach { t ->
+            if (t.dueDay != null && s.breaks.containsKey(t.dueDay)) return@forEach
             val at = Rules.remindAt(t) ?: return@forEach
             if (at > now) { setAlarm(context, at, remindIntent(context, t.id)); ids += t.id.toString() }
         }
         prefs.edit().putStringSet(KEY_IDS, ids).apply()
         scheduleMidnight(context)
+        scheduleCheckin(context, s)
+    }
+
+    /** The morning "No tasks today?" check, at the time chosen in Settings. */
+    private fun scheduleCheckin(context: Context, s: TodoState) {
+        val pi = PendingIntent.getBroadcast(
+            context, -2,
+            Intent(context, ReminderReceiver::class.java).setAction(ACTION_CHECKIN),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val am = context.getSystemService(AlarmManager::class.java)
+        if (!s.checkin) { am.cancel(pi); return }
+        val zone = ZoneId.systemDefault()
+        var at = LocalDate.now().atTime(s.checkinMinute / 60, s.checkinMinute % 60).atZone(zone).toInstant().toEpochMilli()
+        if (at <= System.currentTimeMillis()) at = LocalDate.now().plusDays(1).atTime(s.checkinMinute / 60, s.checkinMinute % 60).atZone(zone).toInstant().toEpochMilli()
+        setAlarm(context, at, pi)
+    }
+
+    fun showCheckin(context: Context) {
+        if (!canNotify(context)) return
+        ensureChannel(context)
+        val plan = PendingIntent.getActivity(
+            context, CHECKIN_ID,
+            Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_ADD, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val off = PendingIntent.getBroadcast(
+            context, CHECKIN_ID + 1,
+            Intent(context, ActionReceiver::class.java).setAction(ACTION_BREAK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_tick)
+            .setContentTitle("No tasks today?")
+            .setContentText("Plan your day, or take today off to keep your streak safe.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(plan)
+            .addAction(0, "Plan my day", plan)
+            .addAction(0, "Take today off", off)
+            .build()
+        runCatching { NotificationManagerCompat.from(context).notify(CHECKIN_ID, n) }
     }
 
     private fun scheduleMidnight(context: Context) {
@@ -134,6 +181,10 @@ class ReminderReceiver : BroadcastReceiver() {
         Reminders.scope.launch {
             try {
                 val s = Store.refresh(context)
+                if (intent.action == Reminders.ACTION_CHECKIN) {
+                    if (s.checkin && Rules.plannedToday(s) == 0 && !Rules.onBreak(s)) Reminders.showCheckin(context)
+                    return@launch
+                }
                 val id = intent.getLongExtra(Reminders.EXTRA_TASK, -1)
                 val t = s.tasks.firstOrNull { it.id == id }
                 if (id >= 0 && t != null && !t.done) {
@@ -160,6 +211,10 @@ class ActionReceiver : BroadcastReceiver() {
                         if (s.tasks.any { it.id == id && !it.done }) Rules.toggle(s, id).state else s
                     }
                     Reminders.ACTION_SNOOZE -> Reminders.snooze(context, id)
+                    Reminders.ACTION_BREAK -> {
+                        Reminders.cancelShown(context, Reminders.CHECKIN_ID.toLong())
+                        Store.update(context) { if (Rules.onBreak(it)) it else Rules.takeBreak(it, "") }
+                    }
                 }
             } finally {
                 pending.finish()

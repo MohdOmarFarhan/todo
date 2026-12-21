@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -91,7 +92,17 @@ fun AppScreen(addRequest: Int, openTask: Long?) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) notifyLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    LaunchedEffect(Unit) { Store.refresh(context) }
+    LaunchedEffect(Unit) { Sounds.init(context); Store.refresh(context) }
+
+    // Achievements unlocked anywhere (here, on the widget or from a notification) are shown one by one.
+    val unseen = state?.unseenBadges?.firstOrNull()
+    LaunchedEffect(unseen) {
+        if (unseen != null) {
+            val st = state
+            if (st != null && st.sounds) Sounds.fanfare()
+            if (st != null && st.confetti) confetti++
+        }
+    }
     LaunchedEffect(addRequest) { if (addRequest > 0) { tab = 0; sheet = Sheet.New } }
     LaunchedEffect(openTask, state != null) {
         val t = state?.tasks?.firstOrNull { it.id == openTask }
@@ -123,10 +134,16 @@ fun AppScreen(addRequest: Int, openTask: Long?) {
             val r = result ?: return@launch
             if (after.haptics) when (r.celebration) {
                 Celebration.TASK -> haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                Celebration.ALL_DONE, Celebration.LEVEL_UP -> haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                Celebration.GOAL, Celebration.LEVEL_UP -> haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 else -> Unit
             }
-            if (after.confetti && (r.celebration == Celebration.ALL_DONE || r.celebration == Celebration.LEVEL_UP)) confetti++
+            if (after.sounds) when (r.celebration) {
+                Celebration.TASK -> Sounds.tick()
+                Celebration.GOAL -> Sounds.chime()
+                Celebration.LEVEL_UP -> Sounds.fanfare()
+                else -> Unit
+            }
+            if (after.confetti && (r.celebration == Celebration.GOAL || r.celebration == Celebration.LEVEL_UP)) confetti++
             if (r.celebration == Celebration.LEVEL_UP) levelShown = r.level
             val t = after.tasks.firstOrNull { it.id == id } ?: return@launch
             val label = when {
@@ -176,6 +193,10 @@ fun AppScreen(addRequest: Int, openTask: Long?) {
                         onDelete = { id -> change("Task deleted") { Rules.delete(it, id) } },
                         onEdit = { sheet = Sheet.Edit(it) },
                         onClear = { change("Finished tasks cleared") { Rules.clearDone(it) } },
+                        onAdd = { sheet = Sheet.New },
+                        onBreak = { reason -> change("Taking today off") { Rules.takeBreak(it, reason) } },
+                        onEndBreak = { change(null) { Rules.endBreak(it) } },
+                        onDismissNotice = { change(null) { it.copy(freezeNotice = -1) } },
                     )
                     1 -> StatsTab(s)
                     else -> SettingsTab(
@@ -201,6 +222,28 @@ fun AppScreen(addRequest: Int, openTask: Long?) {
             ) {
                 Text("Level up", color = p.onAccent.copy(alpha = 0.8f), fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 Text("Level $levelShown", color = p.onAccent, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        if (unseen != null) {
+            val b = com.prismtechbd.leveluptodo.data.Badges.byId(unseen)
+            AnimatedVisibility(
+                visible = true,
+                enter = scaleIn(initialScale = 0.6f, animationSpec = spring(dampingRatio = 0.5f)) + fadeIn(),
+                modifier = Modifier.align(Alignment.Center),
+            ) {
+                Column(
+                    Modifier.padding(32.dp).clip(RoundedCornerShape(28.dp)).background(p.accent)
+                        .clickable { change(null) { it.copy(unseenBadges = it.unseenBadges.drop(1)) } }
+                        .padding(horizontal = 28.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(b?.emoji ?: "🏆", fontSize = 48.sp)
+                    Text("Achievement unlocked", color = p.onAccent.copy(alpha = 0.8f), fontSize = 14.sp)
+                    Text(b?.title ?: "", color = p.onAccent, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    Text((b?.desc ?: "") + " · +${Rules.XP_BADGE} XP", color = p.onAccent.copy(alpha = 0.85f), fontSize = 13.sp)
+                    Text("Tap to continue", color = p.onAccent.copy(alpha = 0.6f), fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+                }
             }
         }
 

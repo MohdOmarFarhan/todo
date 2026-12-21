@@ -52,6 +52,28 @@ data class TaskList(
     val color: Long,
 )
 
+/** One thing that earned XP: a completed task, a met daily goal, or an achievement. */
+@Serializable
+data class Rec(
+    val kind: String = "task", // task, goal, badge
+    val taskId: Long = -1,
+    val day: Long,
+    val minute: Int = 0,
+    val listId: Long = 1,
+    val priority: Int = Priority.NORMAL,
+    val xp: Int = 0,
+    /** The task was planned for that day (due that day or carried to it). */
+    val wasDue: Boolean = false,
+    val onTime: Boolean = false,
+    val carried: Int = 0,
+    val repeat: Boolean = false,
+    val timed: Boolean = false,
+)
+
+/** How a finished day went: tasks planned for it, and how many of those were done. */
+@Serializable
+data class Plan(val planned: Int, val done: Int)
+
 @Serializable
 data class TodoState(
     val tasks: List<Task> = emptyList(),
@@ -62,14 +84,27 @@ data class TodoState(
     /** Tasks completed per day; key is the epoch day. */
     val log: Map<Long, Int> = emptyMap(),
     val totalDone: Int = 0,
+    val records: List<Rec> = emptyList(),
+    val dayPlan: Map<Long, Plan> = emptyMap(),
+    val lastDay: Long = 0,
     /** Days before this one do not count toward the streak (set by "Reset streak"). */
     val streakFrom: Long = 0,
+    val breaks: Map<Long, String> = emptyMap(),
+    val freezes: Int = 0,
+    val freezeDays: List<Long> = emptyList(),
+    val freezeEarnedDay: Long = -1,
+    val freezeNotice: Long = -1,
     val bonusDay: Long = -1,
     val partyLevel: Int = 0,
     val partyUntil: Long = 0,
+    val badges: Map<String, Long> = emptyMap(),
+    val unseenBadges: List<String> = emptyList(),
     val theme: String = "peach",
     val haptics: Boolean = true,
     val confetti: Boolean = true,
+    val sounds: Boolean = true,
+    val checkin: Boolean = true,
+    val checkinMinute: Int = 8 * 60,
     val defaultRemind: Int = Remind.OFF,
     /** 6 = Saturday, 7 = Sunday, 1 = Monday (java.time DayOfWeek values). */
     val weekStart: Int = 6,

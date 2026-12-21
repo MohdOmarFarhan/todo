@@ -3,10 +3,12 @@ package com.prismtechbd.leveluptodo.data
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import kotlin.math.max
+import kotlin.math.min
 
-enum class Celebration { NONE, TASK, ALL_DONE, LEVEL_UP }
+enum class Celebration { NONE, TASK, GOAL, LEVEL_UP }
 
 data class ToggleResult(
     val state: TodoState,
@@ -19,48 +21,136 @@ val ListColors = listOf(
 )
 
 /**
- * XP: +5 / +10 / +20 by priority, +20 for finishing everything due today, a new level every 100 XP.
- * At midnight, ticked tasks clear away (repeating ones come back on their next date)
- * and unfinished tasks move to the new day, again every day until done.
+ * XP: +5 / +10 / +20 by priority, +20 for meeting today's goal (every task due today), +25 per achievement.
+ * Levels get gradually harder: 100 XP for level 2, then 20 XP more for each level after.
+ * At midnight: ticked tasks clear away (repeating ones come back on their next date), unfinished tasks
+ * move to the new day, the finished day is recorded for the heatmap, and a freeze covers a missed day.
  */
 object Rules {
-    const val XP_BONUS = 20
-    const val PER_LEVEL = 100
+    const val XP_GOAL = 20
+    const val XP_BADGE = 25
     private const val PARTY_MS = 45 * 60 * 1000L
+    private const val KEEP_DAYS = 800
 
     fun xpFor(priority: Int) = when (priority) { Priority.LOW -> 5; Priority.HIGH -> 20; else -> 10 }
-    fun level(xp: Int) = xp / PER_LEVEL + 1
-    fun into(xp: Int) = xp % PER_LEVEL
     fun today(): Long = LocalDate.now().toEpochDay()
+    fun nowMinute(): Int = LocalTime.now().let { it.hour * 60 + it.minute }
     fun partyActive(s: TodoState, now: Long = System.currentTimeMillis()) = s.partyUntil > now
+
+    // ---- Levels ----
+
+    /** XP needed to go from [level] to the next one. */
+    fun need(level: Int) = 100 + 20 * (level - 1)
+
+    fun level(xp: Int): Int {
+        var lvl = 1
+        var left = xp
+        while (left >= need(lvl)) { left -= need(lvl); lvl++ }
+        return lvl
+    }
+
+    fun into(xp: Int): Int {
+        var lvl = 1
+        var left = xp
+        while (left >= need(lvl)) { left -= need(lvl); lvl++ }
+        return left
+    }
+
+    fun title(level: Int) = when {
+        level >= 30 -> "Legend"
+        level >= 20 -> "Master"
+        level >= 15 -> "Expert"
+        level >= 10 -> "Pro"
+        level >= 5 -> "Achiever"
+        level >= 3 -> "Doer"
+        else -> "Rookie"
+    }
+
+    // ---- Today's goal ----
+
+    fun plannedToday(s: TodoState, today: Long = today()): Int =
+        s.tasks.count { !it.done && it.dueDay != null && it.dueDay <= today } + doneDueToday(s, today)
+
+    fun doneDueToday(s: TodoState, today: Long = today()): Int = s.records.count { it.kind == "task" && it.day == today && it.wasDue }
+
+    fun extraToday(s: TodoState, today: Long = today()): Int = s.records.count { it.kind == "task" && it.day == today && !it.wasDue }
+
+    fun goalMet(s: TodoState, today: Long = today()): Boolean {
+        val planned = plannedToday(s, today)
+        return planned > 0 && doneDueToday(s, today) >= planned
+    }
+
+    fun onBreak(s: TodoState, day: Long = today()) = s.breaks.containsKey(day)
 
     // ---- Streaks and stats ----
 
     fun streak(s: TodoState, today: Long = today()): Int {
         var day = if ((s.log[today] ?: 0) > 0) today else today - 1
         var n = 0
-        while (day >= s.streakFrom && (s.log[day] ?: 0) > 0 && n < 3660) { n++; day-- }
+        var steps = 0
+        while (day >= s.streakFrom && steps < 4000) {
+            steps++
+            when {
+                (s.log[day] ?: 0) > 0 -> n++
+                s.breaks.containsKey(day) || s.freezeDays.contains(day) -> Unit
+                else -> break
+            }
+            day--
+        }
         return n
     }
 
     fun bestStreak(s: TodoState): Int {
+        val active = s.log.filter { it.value > 0 && it.key >= s.streakFrom }.keys
+        if (active.isEmpty()) return 0
         var best = 0
         var run = 0
-        var prev = Long.MIN_VALUE
-        s.log.filter { it.value > 0 && it.key >= s.streakFrom }.keys.sorted().forEach { d ->
-            run = if (d == prev + 1) run + 1 else 1
-            best = max(best, run)
-            prev = d
+        var d = active.min()
+        val end = max(active.max(), today())
+        while (d <= end) {
+            when {
+                d in active -> { run++; best = max(best, run) }
+                s.breaks.containsKey(d) || s.freezeDays.contains(d) -> Unit
+                else -> run = 0
+            }
+            d++
         }
         return best
     }
 
-    fun doneThisWeek(s: TodoState, today: Long = today()): Int {
+    fun weekStartDay(s: TodoState, today: Long = today()): Long {
         val date = LocalDate.ofEpochDay(today)
-        val start = DayOfWeek.of(s.weekStart)
-        var back = 0
-        while (date.minusDays(back.toLong()).dayOfWeek != start) back++
-        return (today - back..today).sumOf { s.log[it] ?: 0 }
+        var back = 0L
+        while (date.minusDays(back).dayOfWeek != DayOfWeek.of(s.weekStart)) back++
+        return today - back
+    }
+
+    fun doneThisWeek(s: TodoState, today: Long = today()): Int = (weekStartDay(s, today)..today).sumOf { s.log[it] ?: 0 }
+
+    /** Planned and done for a day: from the saved record, or live for today. */
+    fun planFor(s: TodoState, day: Long, today: Long = today()): Plan? =
+        if (day == today) Plan(plannedToday(s, today), doneDueToday(s, today)) else s.dayPlan[day]
+
+    fun isPerfect(p: Plan?) = p != null && p.planned > 0 && p.done >= p.planned
+
+    fun perfectDays(s: TodoState, today: Long = today()): Int =
+        s.dayPlan.values.count { isPerfect(it) } + if (goalMet(s, today)) 1 else 0
+
+    fun bestPerfectRun(s: TodoState, today: Long = today()): Int {
+        var best = 0
+        var run = 0
+        val days = (s.dayPlan.keys + today).sorted()
+        if (days.isEmpty()) return 0
+        var d = days.first()
+        while (d <= today) {
+            when {
+                isPerfect(planFor(s, d, today)) -> { run++; best = max(best, run) }
+                s.breaks.containsKey(d) -> Unit
+                else -> run = 0
+            }
+            d++
+        }
+        return best
     }
 
     // ---- Dates ----
@@ -93,10 +183,44 @@ object Rules {
         return at.atZone(zone).toInstant().toEpochMilli()
     }
 
+    fun carriedDays(t: Task): Long = if (t.dueDay != null && t.origDue != null) max(0L, t.dueDay - t.origDue) else 0L
+
+    /** Tasks that belong to "today": due today (or carried to today), or ticked today. */
+    fun isToday(t: Task, today: Long = today()) = (t.dueDay != null && t.dueDay <= today && !t.done) || (t.done && t.doneDay == today)
+
     // ---- The daily roll-over ----
 
     /** Brings the state up to date for [today]. Safe to run any number of times. */
-    fun normalize(s: TodoState, today: Long = today()): TodoState {
+    fun normalize(s0: TodoState, today: Long = today()): TodoState {
+        var s = s0
+        if (s.lastDay == 0L) s = s.copy(lastDay = today)
+        if (s.lastDay < today) {
+            val plans = s.dayPlan.toMutableMap()
+            val freezeDays = s.freezeDays.toMutableList()
+            var freezes = s.freezes
+            var notice = s.freezeNotice
+            var d = max(s.lastDay, today - 400)
+            while (d < today) {
+                val planned = s.tasks.count { !it.done && it.dueDay != null && it.dueDay <= d } +
+                    if (d == s.lastDay) s.records.count { it.kind == "task" && it.day == d && it.wasDue } else 0
+                val done = if (d == s.lastDay) s.records.count { it.kind == "task" && it.day == d && it.wasDue } else 0
+                plans[d] = Plan(planned, done)
+                val missed = (s.log[d] ?: 0) == 0 && !s.breaks.containsKey(d) && d >= s.streakFrom && !freezeDays.contains(d)
+                if (missed && freezes > 0 && streak(s.copy(freezeDays = freezeDays), d - 1) > 0) {
+                    freezes--
+                    freezeDays += d
+                    notice = today
+                }
+                d++
+            }
+            plans.keys.filter { it < today - KEEP_DAYS }.forEach { plans.remove(it) }
+            s = s.copy(
+                dayPlan = plans, freezes = freezes, freezeDays = freezeDays.filter { it >= today - KEEP_DAYS },
+                freezeNotice = notice, lastDay = today,
+                records = s.records.filter { it.day >= today - KEEP_DAYS },
+            )
+        }
+
         var changed = false
         val tasks = s.tasks.mapNotNull { t ->
             when {
@@ -117,11 +241,6 @@ object Rules {
         }
         return if (changed) s.copy(tasks = tasks) else s
     }
-
-    fun carriedDays(t: Task): Long = if (t.dueDay != null && t.origDue != null) max(0L, t.dueDay - t.origDue) else 0L
-
-    /** Tasks that count as "today": due today (or carried to today), or ticked today. */
-    fun isToday(t: Task, today: Long = today()) = t.dueDay == today || (t.done && t.doneDay == today)
 
     // ---- Changes ----
 
@@ -156,43 +275,112 @@ object Rules {
 
     fun clearDone(s: TodoState): TodoState {
         val today = today()
-        // Ticked tasks leave now; repeating ones jump straight to their next date.
-        return normalize(s.copy(tasks = s.tasks.map { if (it.done) it.copy(doneDay = today - 1) else it }), today)
+        val kept = s.tasks.mapNotNull { t ->
+            if (!t.done) t
+            else if (t.repeat != Repeat.NONE) {
+                t.copy(done = false, doneDay = null, xpGiven = 0, dueDay = nextDate(today, t.repeat), origDue = nextDate(today, t.repeat))
+            } else null
+        }
+        return s.copy(tasks = kept)
+    }
+
+    private fun applyGoal(s: TodoState, today: Long): Pair<TodoState, Boolean> {
+        val met = goalMet(s, today)
+        return when {
+            met && s.bonusDay != today -> s.copy(
+                xp = s.xp + XP_GOAL, bonusDay = today,
+                records = s.records + Rec(kind = "goal", day = today, xp = XP_GOAL),
+            ) to true
+            !met && s.bonusDay == today -> s.copy(
+                xp = max(0, s.xp - XP_GOAL), bonusDay = -1,
+                records = s.records.filterNot { it.kind == "goal" && it.day == today },
+            ) to false
+            else -> s to false
+        }
     }
 
     fun toggle(s: TodoState, id: Long, now: Long = System.currentTimeMillis()): ToggleResult {
         val today = today()
         val task = s.tasks.find { it.id == id } ?: return ToggleResult(s, Celebration.NONE, level(s.xp))
         val nowDone = !task.done
-        val gain = if (nowDone) xpFor(task.priority) else -task.xpGiven
-        val updated = if (nowDone) task.copy(done = true, doneDay = today, xpGiven = gain)
-        else task.copy(done = false, doneDay = null, xpGiven = 0, dueDay = task.dueDay ?: null)
-        val tasks = s.tasks.map { if (it.id == id) updated else it }
-
+        val minute = nowMinute()
         val log = s.log.toMutableMap()
         log[today] = max(0, (log[today] ?: 0) + if (nowDone) 1 else -1)
-        log.keys.filter { it < today - 800 }.forEach { log.remove(it) }
+        log.keys.filter { it < today - KEEP_DAYS }.forEach { log.remove(it) }
 
-        var xp = max(0, s.xp + gain)
-        var bonusDay = s.bonusDay
-        var celebration = if (nowDone) Celebration.TASK else Celebration.NONE
-        val todays = tasks.filter { isToday(it, today) }
-        val allDone = todays.isNotEmpty() && todays.all { it.done }
-        if (allDone && bonusDay != today) { xp += XP_BONUS; bonusDay = today; celebration = Celebration.ALL_DONE }
-        if (!allDone && bonusDay == today) { xp = max(0, xp - XP_BONUS); bonusDay = -1 }
+        var next = if (nowDone) {
+            val gain = xpFor(task.priority)
+            val carried = carriedDays(task).toInt()
+            val wasDue = task.dueDay != null && task.dueDay <= today
+            val onTime = wasDue && carried == 0 && (task.dueMinute == null || minute <= task.dueMinute)
+            val rec = Rec(
+                kind = "task", taskId = task.id, day = today, minute = minute, listId = task.listId,
+                priority = task.priority, xp = gain, wasDue = wasDue, onTime = onTime, carried = carried,
+                repeat = task.repeat != Repeat.NONE, timed = task.dueMinute != null,
+            )
+            s.copy(
+                tasks = s.tasks.map { if (it.id == id) it.copy(done = true, doneDay = today, xpGiven = gain) else it },
+                xp = s.xp + gain, log = log, totalDone = s.totalDone + 1, records = s.records + rec,
+            )
+        } else {
+            val lastRec = s.records.lastOrNull { it.kind == "task" && it.taskId == id && it.day == today }
+            s.copy(
+                tasks = s.tasks.map { if (it.id == id) it.copy(done = false, doneDay = null, xpGiven = 0) else it },
+                xp = max(0, s.xp - task.xpGiven), log = log, totalDone = max(0, s.totalDone - 1),
+                records = if (lastRec != null) s.records - lastRec else s.records,
+            )
+        }
+
+        val (withGoal, goalNow) = applyGoal(next, today)
+        next = withGoal
+        var celebration = when { goalNow -> Celebration.GOAL; nowDone -> Celebration.TASK; else -> Celebration.NONE }
+
+        // A freeze for every 7 days of streak, holding up to 2.
+        val st = streak(next, today)
+        if (nowDone && st > 0 && st % 7 == 0 && next.freezeEarnedDay != today && next.freezes < 2) {
+            next = next.copy(freezes = min(2, next.freezes + 1), freezeEarnedDay = today)
+        }
 
         val before = level(s.xp)
-        val after = level(xp)
-        var partyLevel = s.partyLevel
-        var partyUntil = s.partyUntil
-        if (after > before) { celebration = Celebration.LEVEL_UP; partyLevel = after; partyUntil = now + PARTY_MS }
-
-        val next = s.copy(
-            tasks = tasks, xp = xp, log = log, bonusDay = bonusDay,
-            totalDone = max(0, s.totalDone + if (nowDone) 1 else -1),
-            partyLevel = partyLevel, partyUntil = partyUntil,
-        )
+        val after = level(next.xp)
+        if (after > before) {
+            celebration = Celebration.LEVEL_UP
+            next = next.copy(partyLevel = after, partyUntil = now + PARTY_MS)
+        }
         return ToggleResult(next, celebration, after)
+    }
+
+    // ---- Break days ----
+
+    /** Takes today off: the streak pauses, today's tasks move to tomorrow, reminders stay quiet. */
+    fun takeBreak(s: TodoState, reason: String, today: Long = today()): TodoState = s.copy(
+        breaks = s.breaks + (today to reason),
+        tasks = s.tasks.map {
+            if (!it.done && it.dueDay != null && it.dueDay <= today) it.copy(dueDay = today + 1, origDue = today + 1) else it
+        },
+    )
+
+    fun endBreak(s: TodoState, today: Long = today()): TodoState = s.copy(breaks = s.breaks - today)
+
+    // ---- Achievements ----
+
+    /** Unlocks every achievement newly earned, adds its XP, and queues it to be shown. */
+    fun applyBadges(s: TodoState, today: Long = today()): TodoState {
+        var next = s
+        var guard = 0
+        while (guard++ < 5) {
+            val fresh = Badges.all.filter { b -> !next.badges.containsKey(b.id) && b.earned(next, today) }
+            if (fresh.isEmpty()) break
+            val before = level(next.xp)
+            next = next.copy(
+                badges = next.badges + fresh.associate { it.id to today },
+                unseenBadges = next.unseenBadges + fresh.map { it.id },
+                xp = next.xp + XP_BADGE * fresh.size,
+                records = next.records + fresh.map { Rec(kind = "badge", day = today, xp = XP_BADGE) },
+            )
+            if (level(next.xp) > before) next = next.copy(partyLevel = level(next.xp), partyUntil = System.currentTimeMillis() + PARTY_MS)
+        }
+        return next
     }
 
     // ---- Lists ----
@@ -214,7 +402,7 @@ object Rules {
 
     // ---- Resets ----
 
-    fun resetStreak(s: TodoState) = s.copy(streakFrom = today() + if ((s.log[today()] ?: 0) > 0) 1 else 0)
+    fun resetStreak(s: TodoState) = s.copy(streakFrom = today() + if ((s.log[today()] ?: 0) > 0) 1 else 0, freezes = 0)
     fun resetXp(s: TodoState) = s.copy(xp = 0, bonusDay = -1, partyLevel = 0, partyUntil = 0)
     fun deleteCompleted(s: TodoState) = s.copy(tasks = s.tasks.filterNot { it.done && it.repeat == Repeat.NONE })
     fun eraseAll(s: TodoState) = TodoState(theme = s.theme)

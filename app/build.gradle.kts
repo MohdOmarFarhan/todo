@@ -13,8 +13,8 @@ android {
         applicationId = "com.prismtechbd.leveluptodo"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "2.1"
+        versionCode = 6
+        versionName = "3.0"
     }
 
     // A fixed key, so each new build installs as an update and keeps your tasks.
