@@ -263,7 +263,7 @@ private fun Header(s: TodoState, today: Long, onClear: () -> Unit, onTakeBreak: 
             )
             Box {
                 androidx.compose.material3.IconButton(onClick = { menu = true }) {
-                    Icon(androidx.compose.material.icons.Icons.Filled.MoreVert, contentDescription = "More", tint = p.ink)
+                    Icon(painterResource(R.drawable.ic_more), contentDescription = "More", tint = p.ink)
                 }
                 androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     androidx.compose.material3.DropdownMenuItem(
