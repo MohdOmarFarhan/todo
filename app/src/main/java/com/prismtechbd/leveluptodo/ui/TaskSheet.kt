@@ -3,6 +3,7 @@ package com.prismtechbd.leveluptodo.ui
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -83,7 +86,7 @@ fun TaskSheet(
     var remind by remember { mutableIntStateOf(base.remind) }
     var priority by remember { mutableIntStateOf(base.priority) }
     var repeat by remember { mutableStateOf(base.repeat) }
-    var listName by remember { mutableStateOf(s.lists.firstOrNull { it.id == base.listId }?.name ?: "Personal") }
+    var listName by remember { mutableStateOf(if (isNew) "" else s.lists.firstOrNull { it.id == base.listId }?.name ?: "") }
     var error by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
 
@@ -138,7 +141,7 @@ fun TaskSheet(
                 shape = RoundedCornerShape(14.dp), colors = fieldColors, modifier = Modifier.fillMaxWidth(),
             )
 
-            Label(R.drawable.ic_clock, "Due")
+            Label(R.drawable.ic_calendar, "Due date")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SelChip("Today", dueDay == today, { dueDay = today })
                 SelChip("Tomorrow", dueDay == today + 1, { dueDay = today + 1 })
@@ -148,20 +151,74 @@ fun TaskSheet(
                     val d = LocalDate.ofEpochDay(dueDay ?: today)
                     DatePickerDialog(context, { _, y, m, day -> dueDay = LocalDate.of(y, m + 1, day).toEpochDay() }, d.year, d.monthValue - 1, d.dayOfMonth).show()
                 })
-                SelChip("No date", dueDay == null, { dueDay = null; repeat = Repeat.NONE })
+                SelChip("No date", dueDay == null, { dueDay = null; dueMinute = null; remind = Remind.OFF; repeat = Repeat.NONE })
             }
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SelChip(timeLabel(dueMinute), dueMinute != null, {
-                    val m = dueMinute ?: (18 * 60)
-                    TimePickerDialog(context, { _, h, min -> dueMinute = h * 60 + min }, m / 60, m % 60, false).show()
-                }, enabled = dueDay != null)
-                if (dueMinute != null) SelChip("Clear time", false, { dueMinute = null })
+
+            fun pickTime(after: () -> Unit = {}) {
+                val m = dueMinute ?: (18 * 60)
+                TimePickerDialog(context, { _, h, min -> dueMinute = h * 60 + min; after() }, m / 60, m % 60, false).show()
+            }
+
+            Label(R.drawable.ic_clock, "Time")
+            val timeOn = dueDay != null
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(if (dueMinute != null) p.accent else if (p.glass) Color.White.copy(alpha = 0.1f) else p.box)
+                    .border(1.5.dp, if (dueMinute != null) p.accent else p.track, RoundedCornerShape(16.dp))
+                    .clickable(enabled = timeOn) { pickTime() }
+                    .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val ink = if (dueMinute != null) p.onAccent else p.ink
+                val sub = if (dueMinute != null) p.onAccent.copy(alpha = 0.8f) else p.soft
+                Icon(painterResource(R.drawable.ic_clock), null, tint = if (dueMinute != null) p.onAccent else p.accent, modifier = Modifier.size(26.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    when {
+                        !timeOn -> {
+                            Text("Set a time", color = p.soft, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                            Text("Pick a due date first", color = p.soft, fontSize = 12.sp)
+                        }
+                        dueMinute == null -> {
+                            Text("Set a time", color = ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text("When should this be done? Needed for an exact reminder.", color = sub, fontSize = 12.sp)
+                        }
+                        else -> {
+                            Text("Due by " + timeLabel(dueMinute), color = ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text("Tap to change", color = sub, fontSize = 12.sp)
+                        }
+                    }
+                }
+                if (dueMinute != null) {
+                    IconButton(onClick = { dueMinute = null }) { Icon(Icons.Filled.Close, contentDescription = "Clear time", tint = p.onAccent) }
+                } else {
+                    Icon(Icons.Filled.Add, null, tint = if (timeOn) p.accent else p.soft, modifier = Modifier.padding(end = 10.dp))
+                }
             }
 
             Label(R.drawable.ic_bell, "Reminder")
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Remind.options.forEach { r -> SelChip(remindLabel(r), remind == r, { remind = r }, enabled = dueDay != null) }
+                Remind.options.forEach { r ->
+                    SelChip(remindLabel(r), remind == r, {
+                        remind = r
+                        // A reminder tied to the due time needs a time: ask for one straight away.
+                        if (r >= 0 && dueMinute == null) pickTime()
+                    }, enabled = dueDay != null)
+                }
+            }
+            val hint = when {
+                dueDay == null -> "Pick a due date to get a reminder."
+                remind == Remind.OFF -> null
+                remind == Remind.MORNING -> "You'll be reminded at 9:00 AM, ${dayLabel(dueDay!!, today).lowercase()}."
+                dueMinute == null -> "No time set, so you'll be reminded around 9:00 AM. Set a time above for an exact reminder."
+                else -> {
+                    val at = dueMinute!! - remind
+                    val day = if (at < 0) dueDay!! - 1 else dueDay!!
+                    "You'll be reminded at ${timeLabel((at + 1440) % 1440)}, ${dayLabel(day, today).lowercase()}."
+                }
+            }
+            if (hint != null) {
+                Text(hint, color = if (remind != Remind.OFF && dueMinute == null && remind >= 0) HighColor else p.soft, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
             }
 
             Label(R.drawable.ic_flag, "Priority")
@@ -183,7 +240,7 @@ fun TaskSheet(
             Label(R.drawable.ic_list, "List")
             OutlinedTextField(
                 value = listName, onValueChange = { listName = it },
-                singleLine = true, placeholder = { Text("Personal", color = p.soft) },
+                singleLine = true, placeholder = { Text("Type a list or pick one below", color = p.soft) },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 shape = RoundedCornerShape(14.dp), colors = fieldColors, modifier = Modifier.fillMaxWidth(),
             )
@@ -191,7 +248,9 @@ fun TaskSheet(
             val matches = s.lists.filter { typed.isEmpty() || it.name.contains(typed, ignoreCase = true) }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 matches.forEach { l -> SelChip(l.name, l.name.equals(typed, true), { listName = l.name }, dot = Color(l.color)) }
-                if (typed.isNotEmpty() && s.lists.none { it.name.equals(typed, true) }) {
+                if (typed.isEmpty()) {
+                    Text("Empty = Personal", color = p.soft, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterVertically))
+                } else if (s.lists.none { it.name.equals(typed, true) }) {
                     Text("New list: $typed", color = p.soft, fontSize = 13.sp, modifier = Modifier.align(Alignment.CenterVertically))
                 }
             }
