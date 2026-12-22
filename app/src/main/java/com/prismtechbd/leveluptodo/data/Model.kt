@@ -43,7 +43,31 @@ data class Task(
     val doneDay: Long? = null,
     /** XP earned when ticked, so unticking takes back exactly that. */
     val xpGiven: Int = 0,
+    val steps: List<Step> = emptyList(),
+    /** Minutes of focus spent on this task. */
+    val focusMin: Int = 0,
 )
+
+@Serializable
+data class Step(val id: Long, val text: String, val done: Boolean = false)
+
+/**
+ * A running focus session. [segs] are the planned blocks in minutes: positive for focus, negative for a break.
+ * Time is measured from [startedAt], leaving out paused time.
+ */
+@Serializable
+data class Session(
+    val taskId: Long? = null,
+    val title: String = "Focus",
+    val segs: List<Int>,
+    val startedAt: Long,
+    val pausedAt: Long? = null,
+    val pausedMs: Long = 0,
+)
+
+/** The last finished focus session, shown as a card until dismissed. */
+@Serializable
+data class FocusResult(val taskId: Long? = null, val title: String, val minutes: Int, val xp: Int, val full: Boolean, val day: Long)
 
 @Serializable
 data class TaskList(
@@ -68,6 +92,7 @@ data class Rec(
     val carried: Int = 0,
     val repeat: Boolean = false,
     val timed: Boolean = false,
+    val minutes: Int = 0,
 )
 
 /** How a finished day went: tasks planned for it, and how many of those were done. */
@@ -108,4 +133,13 @@ data class TodoState(
     val defaultRemind: Int = Remind.OFF,
     /** 6 = Saturday, 7 = Sunday, 1 = Monday (java.time DayOfWeek values). */
     val weekStart: Int = 6,
+    val session: Session? = null,
+    val lastFocus: FocusResult? = null,
+    val focusBlock: Int = 25,
+    val focusBreak: Int = 5,
+    val focusGoalMin: Int = 0,
+    val focusGoalDay: Long = -1,
+    val keepScreenOn: Boolean = true,
+    val quickAdd: Boolean = false,
+    val nextStepId: Long = 1,
 )

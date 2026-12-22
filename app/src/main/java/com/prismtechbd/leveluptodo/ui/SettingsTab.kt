@@ -65,6 +65,8 @@ private sealed interface Ask {
     data object Lists : Ask
     data object DefaultRemind : Ask
     data object WeekStart : Ask
+    data object FocusPattern : Ask
+    data object FocusGoal : Ask
     data class Confirm(val title: String, val text: String, val button: String, val danger: Boolean, val change: (TodoState) -> TodoState, val done: String, val twice: Boolean = false) : Ask
     data class Restore(val state: TodoState) : Ask
 }
@@ -135,6 +137,14 @@ fun SettingsTab(
             SetRow(null, "Reminders not arriving?", "Allow background activity", icon = Icons.Filled.Info) { openAppSettings(context) }
         }
 
+        SectionLabel("Focus")
+        Column(Modifier.fillMaxWidth().group(p)) {
+            SetRow(R.drawable.ic_clock, "Focus and break length", "${s.focusBlock} + ${s.focusBreak} min") { ask = Ask.FocusPattern }
+            SetRow(R.drawable.ic_flag, "Daily focus goal", if (s.focusGoalMin == 0) "Off" else com.prismtechbd.leveluptodo.data.Focus.label(s.focusGoalMin)) { ask = Ask.FocusGoal }
+            ToggleRow(R.drawable.ic_palette, "Keep screen on while focusing", s.keepScreenOn) { v -> onChange({ it.copy(keepScreenOn = v) }, null) }
+            ToggleRow(R.drawable.ic_bell, "Quick-add notification", s.quickAdd) { v -> onChange({ it.copy(quickAdd = v) }, null); if (v && !notifyOk) askNotifications() }
+        }
+
         SectionLabel("Your data")
         Column(Modifier.fillMaxWidth().group(p)) {
             SetRow(R.drawable.ic_download, "Back up to file", null) { backup.launch("LevelUpTodo-backup-${LocalDate.now()}.json") }
@@ -171,6 +181,16 @@ fun SettingsTab(
                 onPick = { i -> ask = null; onChange({ it.copy(weekStart = days[i]) }, null) }, onDismiss = { ask = null })
         }
         Ask.Lists -> ListsDialog(s, onChange, onDismiss = { ask = null })
+        Ask.FocusPattern -> {
+            val opts = listOf(25 to 5, 45 to 15, 50 to 10, 90 to 20)
+            PickDialog("Focus and break length", opts.map { (f, b) -> "$f min focus + $b min break" to (s.focusBlock == f && s.focusBreak == b) },
+                onPick = { i -> ask = null; onChange({ it.copy(focusBlock = opts[i].first, focusBreak = opts[i].second) }, null) }, onDismiss = { ask = null })
+        }
+        Ask.FocusGoal -> {
+            val opts = listOf(0, 30, 60, 120, 180, 240)
+            PickDialog("Daily focus goal", opts.map { (if (it == 0) "Off" else com.prismtechbd.leveluptodo.data.Focus.label(it)) to (it == s.focusGoalMin) },
+                onPick = { i -> ask = null; onChange({ it.copy(focusGoalMin = opts[i]) }, null) }, onDismiss = { ask = null })
+        }
         is Ask.Confirm -> ConfirmDialog(a.title, a.text, a.button, danger = a.danger,
             onConfirm = {
                 if (a.twice) ask = Ask.Confirm("Are you sure?", "This can't be undone.", "Erase", true, a.change, a.done)

@@ -34,7 +34,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SwipeToDismissBox
@@ -84,14 +86,22 @@ fun TasksTab(
     onBreak: (String) -> Unit,
     onEndBreak: () -> Unit,
     onDismissNotice: () -> Unit,
+    onFocus: (Task?) -> Unit,
 ) {
     val p = LocalPalette.current
     val today = Rules.today()
     var filter by remember { mutableStateOf<Filter>(Filter.All) }
     var askBreak by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
     val lists = s.lists.associateBy { it.id }
 
-    fun inFilter(t: Task) = (filter as? Filter.InList)?.let { t.listId == it.id } ?: true
+    fun matches(t: Task): Boolean {
+        val q = query.trim()
+        if (!searching || q.isEmpty()) return true
+        return t.text.contains(q, true) || t.notes.contains(q, true) || t.steps.any { it.text.contains(q, true) }
+    }
+    fun inFilter(t: Task) = matches(t) && ((filter as? Filter.InList)?.let { t.listId == it.id } ?: true)
     val todayOpen = s.tasks.filter { !it.done && it.dueDay != null && it.dueDay <= today && inFilter(it) }
         .sortedWith(compareBy<Task> { it.dueMinute ?: Int.MAX_VALUE }.thenByDescending { it.priority }.thenBy { it.id })
     val todayDone = s.tasks.filter { it.done && it.doneDay == today && inFilter(it) }
@@ -106,7 +116,7 @@ fun TasksTab(
     val planned = Rules.plannedToday(s, today)
 
     Column(Modifier.fillMaxSize()) {
-        Header(s, today, onClear, onTakeBreak = { askBreak = true }, onEndBreak = onEndBreak)
+        Header(s, today, onClear, onTakeBreak = { askBreak = true }, onEndBreak = onEndBreak, onFocus = { onFocus(null) }, onSearch = { searching = !searching; query = "" })
 
         // Banners: a day off, a freeze that saved the streak, or an empty day.
         when {
@@ -127,6 +137,16 @@ fun TasksTab(
             )
         }
 
+        if (searching) {
+            androidx.compose.material3.OutlinedTextField(
+                value = query, onValueChange = { query = it }, singleLine = true,
+                placeholder = { Text("Search tasks, notes and steps", color = p.soft) },
+                shape = RoundedCornerShape(16.dp),
+                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(focusedBorderColor = p.accent, unfocusedBorderColor = p.track, focusedTextColor = p.ink, unfocusedTextColor = p.ink, cursorColor = p.accent),
+                trailingIcon = { androidx.compose.material3.IconButton(onClick = { searching = false; query = "" }) { Icon(Icons.Filled.Close, contentDescription = "Close search", tint = p.soft) } },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -150,7 +170,7 @@ fun TasksTab(
             LazyColumn(Modifier.weight(1f).fillMaxWidth().pane(p)) {
                 fun LazyListScope.rows(tasks: List<Task>, showDay: Boolean) {
                     items(tasks, key = { it.id }) { t ->
-                        TaskRow(t, lists[t.listId], today, showDay, onToggle, onDelete, onEdit, Modifier.animateItem())
+                        TaskRow(t, lists[t.listId], today, showDay, onToggle, onDelete, onEdit, onFocus, Modifier.animateItem())
                     }
                 }
                 if (showToday && (todayOpen.isNotEmpty() || todayDone.isNotEmpty())) {
@@ -220,7 +240,7 @@ private fun GoalRing(done: Int, planned: Int, size: Int = 76) {
 }
 
 @Composable
-private fun Header(s: TodoState, today: Long, onClear: () -> Unit, onTakeBreak: () -> Unit, onEndBreak: () -> Unit) {
+private fun Header(s: TodoState, today: Long, onClear: () -> Unit, onTakeBreak: () -> Unit, onEndBreak: () -> Unit, onFocus: () -> Unit, onSearch: () -> Unit) {
     val p = LocalPalette.current
     val planned = Rules.plannedToday(s, today)
     val doneDue = Rules.doneDueToday(s, today)
@@ -261,11 +281,18 @@ private fun Header(s: TodoState, today: Long, onClear: () -> Unit, onTakeBreak: 
                 color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (p.glass) Color.White.copy(alpha = 0.18f) else p.box).padding(horizontal = 10.dp, vertical = 4.dp),
             )
+            androidx.compose.material3.IconButton(onClick = onSearch) {
+                Icon(painterResource(R.drawable.ic_search), contentDescription = "Search", tint = p.ink, modifier = Modifier.size(22.dp))
+            }
             Box {
                 androidx.compose.material3.IconButton(onClick = { menu = true }) {
                     Icon(painterResource(R.drawable.ic_more), contentDescription = "More", tint = p.ink)
                 }
                 androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text("Start a focus session") },
+                        onClick = { menu = false; onFocus() },
+                    )
                     androidx.compose.material3.DropdownMenuItem(
                         text = { Text(if (onBreak) "End day off" else "Take today off") },
                         onClick = { menu = false; if (onBreak) onEndBreak() else onTakeBreak() },
@@ -293,10 +320,18 @@ private fun Header(s: TodoState, today: Long, onClear: () -> Unit, onTakeBreak: 
         Box(Modifier.fillMaxWidth().padding(end = 16.dp).height(8.dp).clip(CircleShape).background(p.track)) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(progress.coerceAtLeast(0.03f)).clip(CircleShape).background(p.accent))
         }
-        Text(
-            if (party) "Level ${s.partyLevel} reached" else "${Rules.into(s.xp)}/${Rules.need(lvl)} XP to level ${lvl + 1}",
-            color = if (party) p.accent else p.soft, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp),
-        )
+        Row(Modifier.padding(top = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (party) "Level ${s.partyLevel} reached" else "${Rules.into(s.xp)}/${Rules.need(lvl)} XP to level ${lvl + 1}",
+                color = if (party) p.accent else p.soft, fontSize = 12.sp, modifier = Modifier.weight(1f),
+            )
+            val fm = com.prismtechbd.leveluptodo.data.Focus.focusToday(s, today)
+            Text(
+                "⏱ " + com.prismtechbd.leveluptodo.data.Focus.label(fm) + if (s.focusGoalMin > 0) " / " + com.prismtechbd.leveluptodo.data.Focus.label(s.focusGoalMin) else " focused",
+                color = if (s.focusGoalMin > 0 && fm >= s.focusGoalMin) p.accent else p.soft, fontSize = 12.sp,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onFocus).padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+        }
     }
 }
 
@@ -304,7 +339,7 @@ private fun Header(s: TodoState, today: Long, onClear: () -> Unit, onTakeBreak: 
 @Composable
 private fun TaskRow(
     t: Task, list: TaskList?, today: Long, showDay: Boolean,
-    onToggle: (Long) -> Unit, onDelete: (Long) -> Unit, onEdit: (Task) -> Unit, modifier: Modifier,
+    onToggle: (Long) -> Unit, onDelete: (Long) -> Unit, onEdit: (Task) -> Unit, onFocus: (Task?) -> Unit, modifier: Modifier,
 ) {
     val p = LocalPalette.current
     val swipe = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
@@ -333,12 +368,12 @@ private fun TaskRow(
             }
         },
     ) {
-        TaskRowContent(t, list, today, showDay, onToggle, onEdit, p)
+        TaskRowContent(t, list, today, showDay, onToggle, onEdit, onFocus, p)
     }
 }
 
 @Composable
-private fun TaskRowContent(t: Task, list: TaskList?, today: Long, showDay: Boolean, onToggle: (Long) -> Unit, onEdit: (Task) -> Unit, p: Palette) {
+private fun TaskRowContent(t: Task, list: TaskList?, today: Long, showDay: Boolean, onToggle: (Long) -> Unit, onEdit: (Task) -> Unit, onFocus: (Task?) -> Unit, p: Palette) {
     val checkScale by animateFloatAsState(
         targetValue = if (t.done) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium), label = "check",
@@ -374,6 +409,8 @@ private fun TaskRowContent(t: Task, list: TaskList?, today: Long, showDay: Boole
                 if (t.remind != Remind.OFF && !t.done) add(R.drawable.ic_bell to "")
                 if (t.repeat != Repeat.NONE) add(R.drawable.ic_repeat to repeatLabel(t.repeat))
                 if (t.priority == Priority.HIGH) add(R.drawable.ic_flag to "High")
+                if (t.steps.isNotEmpty()) add(R.drawable.ic_list to "${t.steps.count { it.done }}/${t.steps.size}")
+                if (t.focusMin > 0) add(R.drawable.ic_clock to com.prismtechbd.leveluptodo.data.Focus.label(t.focusMin))
             }
             if (bits.isNotEmpty() || list != null || carried > 0) {
                 Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -391,6 +428,11 @@ private fun TaskRowContent(t: Task, list: TaskList?, today: Long, showDay: Boole
                 if (carried > 0 && !t.done) {
                     Text("Carried over ${carried} day${if (carried > 1) "s" else ""}", color = HighColor.copy(alpha = 0.9f), fontSize = 12.sp)
                 }
+            }
+        }
+        if (!t.done) {
+            androidx.compose.material3.IconButton(onClick = { onFocus(t) }, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = "Focus on this task", tint = p.accent, modifier = Modifier.size(20.dp))
             }
         }
         Text(

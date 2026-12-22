@@ -15,6 +15,7 @@ import com.prismtechbd.leveluptodo.ui.LevelUpTheme
 
 class MainActivity : ComponentActivity() {
     private val addRequests = mutableIntStateOf(0)
+    private val focusRequests = mutableIntStateOf(0)
     private val openTask = mutableStateOf<Long?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -24,7 +25,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by Store.flow(this).collectAsState(initial = null)
             LevelUpTheme(state?.theme) {
-                AppScreen(addRequest = addRequests.intValue, openTask = openTask.value)
+                AppScreen(addRequest = addRequests.intValue, focusRequest = focusRequests.intValue, openTask = openTask.value)
             }
         }
     }
@@ -36,13 +37,17 @@ class MainActivity : ComponentActivity() {
 
     private fun handle(intent: Intent?) {
         if (intent == null) return
-        if (intent.getBooleanExtra(EXTRA_ADD, false)) addRequests.intValue++
+        if (intent.getBooleanExtra(EXTRA_ADD, false) || intent.action == ACTION_ADD) addRequests.intValue++
+        if (intent.getBooleanExtra(EXTRA_FOCUS, false) || intent.action == ACTION_FOCUS) focusRequests.intValue++
         val id = intent.getLongExtra(EXTRA_OPEN_TASK, -1)
         if (id >= 0) openTask.value = id
     }
 
     companion object {
         const val EXTRA_ADD = "add"
+        const val EXTRA_FOCUS = "focus"
         const val EXTRA_OPEN_TASK = "openTask"
+        const val ACTION_ADD = "com.prismtechbd.leveluptodo.ADD"
+        const val ACTION_FOCUS = "com.prismtechbd.leveluptodo.FOCUS"
     }
 }

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="new_task" android:enabled="true" android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_new" android:shortcutLongLabel="@string/sc_new">
+        <intent android:action="com.prismtechbd.leveluptodo.ADD"
+            android:targetPackage="com.prismtechbd.leveluptodo"
+            android:targetClass="com.prismtechbd.leveluptodo.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="focus" android:enabled="true" android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_focus" android:shortcutLongLabel="@string/sc_focus">
+        <intent android:action="com.prismtechbd.leveluptodo.FOCUS"
+            android:targetPackage="com.prismtechbd.leveluptodo"
+            android:targetClass="com.prismtechbd.leveluptodo.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="today" android:enabled="true" android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_today" android:shortcutLongLabel="@string/sc_today">
+        <intent android:action="android.intent.action.MAIN"
+            android:targetPackage="com.prismtechbd.leveluptodo"
+            android:targetClass="com.prismtechbd.leveluptodo.MainActivity" />
+    </shortcut>
+</shortcuts>

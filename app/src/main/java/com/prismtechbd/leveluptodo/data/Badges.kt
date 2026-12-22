@@ -70,6 +70,22 @@ object Badges {
         },
         Badge("habit", "🔁", "Creature of habit", "Finish 30 repeating tasks", 30, "Habits") { s, _ -> tasks(s).count { it.repeat } },
         Badge("planner", "🗓️", "Planner", "Finish 25 tasks that had a set time", 25, "Habits") { s, _ -> tasks(s).count { it.timed } },
+        Badge("focus1", "🎧", "In the zone", "Finish your first focus session", 1, "Focus") { s, _ -> s.records.count { it.kind == "focus" } },
+        Badge("deepwork", "🧠", "Deep work", "Focus 90 minutes in one session", 90, "Focus") { s, _ -> s.records.filter { it.kind == "focus" }.maxOfOrNull { it.minutes } ?: 0 },
+        Badge("focus10h", "⏳", "10 hours deep", "Focus for 10 hours in total", 600, "Focus") { s, _ -> s.records.filter { it.kind == "focus" }.sumOf { it.minutes } },
+        Badge("focus50h", "🏛️", "50 hours deep", "Focus for 50 hours in total", 3000, "Focus") { s, _ -> s.records.filter { it.kind == "focus" }.sumOf { it.minutes } },
+        Badge("focusweek", "🗝️", "Focused week", "Focus on 7 days in a row", 7, "Focus") { s, _ ->
+            val days = s.records.filter { it.kind == "focus" }.map { it.day }.toSortedSet()
+            var best = 0; var run = 0; var prev = Long.MIN_VALUE
+            days.forEach { d -> run = if (d == prev + 1) run + 1 else 1; best = maxOf(best, run); prev = d }
+            best
+        },
+        Badge("nightshift", "🌃", "Night shift", "Finish a focus session after 10 PM", 1, "Focus") { s, _ -> bool(s.records.any { it.kind == "focus" && it.minute >= 22 * 60 }) },
+        Badge("nodistract", "📵", "No distractions", "Finish 5 full focus sessions in one day", 5, "Focus") { s, _ ->
+            s.records.filter { it.kind == "focus" && it.xp > it.minutes }.groupingBy { it.day }.eachCount().values.maxOrNull() ?: 0
+        },
+        Badge("stepper", "🪜", "Step by step", "Tick off 50 steps", 50, "Habits") { s, _ -> s.records.filter { it.kind == "step" }.sumOf { it.xp } / Rules.XP_STEP },
+
         Badge("selfcare", "🌿", "Self-care", "Take a break day when you need one", 1, "Balance") { s, _ -> bool(s.breaks.isNotEmpty()) },
         Badge("backontrack", "🛤️", "Back on track", "Finish a task the day after a break", 1, "Balance") { s, _ ->
             bool(tasks(s).any { s.breaks.containsKey(it.day - 1) })

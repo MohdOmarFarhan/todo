@@ -29,6 +29,7 @@ val ListColors = listOf(
 object Rules {
     const val XP_GOAL = 20
     const val XP_BADGE = 25
+    const val XP_STEP = 2
     private const val PARTY_MS = 45 * 60 * 1000L
     private const val KEEP_DAYS = 800
 
@@ -263,12 +264,31 @@ object Rules {
             origDue = if (old?.dueDay == draft.dueDay) old?.origDue ?: draft.dueDay else draft.dueDay,
             remind = if (draft.dueDay == null) Remind.OFF else draft.remind,
         )
-        return if (old == null) {
-            val t = clean.copy(id = withList.nextId)
+        // Steps: give new ids, and +2 XP for each step newly ticked (taken back if unticked).
+        var nextStep = withList.nextStepId
+        val steps = clean.steps.filter { it.text.isNotBlank() }.map { if (it.id <= 0) it.copy(id = nextStep++) else it }
+        val wasDone = old?.steps?.filter { it.done }?.map { it.id }?.toSet() ?: emptySet()
+        val nowDone = steps.filter { it.done }.map { it.id }.toSet()
+        val gained = (nowDone - wasDone).size
+        val lost = (wasDone - nowDone).intersect(steps.map { it.id }.toSet()).size
+        val stepXp = XP_STEP * (gained - lost)
+        val today = today()
+        val withSteps = clean.copy(steps = steps)
+        var out = if (old == null) {
+            val t = withSteps.copy(id = withList.nextId)
             withList.copy(tasks = withList.tasks + t, nextId = withList.nextId + 1)
         } else {
-            withList.copy(tasks = withList.tasks.map { if (it.id == clean.id) clean else it })
+            withList.copy(tasks = withList.tasks.map { if (it.id == withSteps.id) withSteps.copy(focusMin = it.focusMin) else it })
         }
+        if (stepXp != 0) {
+            out = out.copy(
+                xp = max(0, out.xp + stepXp), nextStepId = nextStep,
+                records = out.records + Rec(kind = "step", day = today, xp = stepXp, listId = listId),
+            )
+            val before = level(withList.xp)
+            if (level(out.xp) > before) out = out.copy(partyLevel = level(out.xp), partyUntil = System.currentTimeMillis() + PARTY_MS)
+        } else out = out.copy(nextStepId = nextStep)
+        return out
     }
 
     fun delete(s: TodoState, id: Long): TodoState = s.copy(tasks = s.tasks.filterNot { it.id == id })

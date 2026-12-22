@@ -37,11 +37,14 @@ object Store {
         val app = context.applicationContext
         var result = TodoState()
         app.todoStore.edit { prefs ->
-            result = Rules.applyBadges(Rules.normalize(change(Rules.normalize(decode(prefs[KEY])))))
+            result = Rules.applyBadges(Focus.finishIfDone(Rules.normalize(change(Focus.finishIfDone(Rules.normalize(decode(prefs[KEY])))))))
             prefs[KEY] = encode(result)
         }
         runCatching { Reminders.scheduleAll(app, result) }
+        runCatching { com.prismtechbd.leveluptodo.reminders.FocusEngine.sync(app, result) }
         runCatching { TodoWidget().updateAll(app) }
+        runCatching { com.prismtechbd.leveluptodo.widget.GoalWidget().updateAll(app) }
+        runCatching { com.prismtechbd.leveluptodo.widget.FocusWidget().updateAll(app) }
         return result
     }
 

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,6 +73,7 @@ fun TaskSheet(
     onSave: (Task, String) -> Unit,
     onDelete: (Long) -> Unit,
     onDismiss: () -> Unit,
+    onFocus: (Task) -> Unit = {},
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
@@ -88,6 +90,9 @@ fun TaskSheet(
     var repeat by remember { mutableStateOf(base.repeat) }
     var listName by remember { mutableStateOf(if (isNew) "" else s.lists.firstOrNull { it.id == base.listId }?.name ?: "") }
     var error by remember { mutableStateOf(false) }
+    val steps = remember { androidx.compose.runtime.mutableStateListOf<com.prismtechbd.leveluptodo.data.Step>().apply { addAll(base.steps) } }
+    var newStep by remember { mutableStateOf("") }
+    var tempId by remember { mutableStateOf(-1L) }
     val focus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) { if (isNew) { delay(300); runCatching { focus.requestFocus() } } }
@@ -106,6 +111,7 @@ fun TaskSheet(
             base.copy(
                 text = text, notes = notes, dueDay = day, dueMinute = if (day == null) null else dueMinute,
                 remind = if (day == null) Remind.OFF else remind, priority = priority, repeat = repeat,
+                steps = (steps + if (newStep.isNotBlank()) listOf(com.prismtechbd.leveluptodo.data.Step(tempId, newStep.trim())) else emptyList()).toList(),
             ),
             listName,
         )
@@ -140,6 +146,36 @@ fun TaskSheet(
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 shape = RoundedCornerShape(14.dp), colors = fieldColors, modifier = Modifier.fillMaxWidth(),
             )
+
+            // Steps: a checklist inside the task, +2 XP for each step ticked.
+            Label(R.drawable.ic_list, if (steps.isEmpty()) "Steps" else "Steps · ${steps.count { it.done }} of ${steps.size}")
+            steps.forEachIndexed { i, st ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(
+                        checked = st.done, onCheckedChange = { steps[i] = st.copy(done = it) },
+                        colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = p.accent, uncheckedColor = p.soft, checkmarkColor = p.onAccent),
+                    )
+                    Text(
+                        st.text, color = if (st.done) p.soft else p.ink, fontSize = 15.sp, modifier = Modifier.weight(1f),
+                        textDecoration = if (st.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+                    )
+                    IconButton(onClick = { steps.removeAt(i) }) { Icon(Icons.Filled.Close, contentDescription = "Remove step", tint = p.soft, modifier = Modifier.size(18.dp)) }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = newStep, onValueChange = { newStep = it }, singleLine = true,
+                    placeholder = { Text("Add a step", color = p.soft) },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
+                        if (newStep.isNotBlank()) { steps.add(com.prismtechbd.leveluptodo.data.Step(tempId, newStep.trim())); tempId--; newStep = "" }
+                    }),
+                    shape = RoundedCornerShape(14.dp), colors = fieldColors, modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = { if (newStep.isNotBlank()) { steps.add(com.prismtechbd.leveluptodo.data.Step(tempId, newStep.trim())); tempId--; newStep = "" } }) {
+                    Icon(Icons.Filled.Add, contentDescription = "Add step", tint = p.accent)
+                }
+            }
 
             Label(R.drawable.ic_calendar, "Due date")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -261,6 +297,17 @@ fun TaskSheet(
             }
 
             Spacer(Modifier.height(20.dp))
+            if (!isNew && !base.done) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(16.dp))
+                        .border(1.5.dp, p.accent, RoundedCornerShape(16.dp)).clickable { onFocus(base) }.padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(androidx.compose.material.icons.Icons.Filled.PlayArrow, null, tint = p.accent)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Start focus on this task" + if (base.focusMin > 0) " · ${com.prismtechbd.leveluptodo.data.Focus.label(base.focusMin)} so far" else "", color = p.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (!isNew) {
                     IconButton(onClick = { onDelete(base.id) }) { Icon(Icons.Filled.Delete, contentDescription = "Delete task", tint = HighColor) }

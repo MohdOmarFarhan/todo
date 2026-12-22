@@ -130,6 +130,7 @@ private fun WidgetContent(context: Context, s: TodoState) {
         else -> "$left to go"
     }
     val meta = when {
+        s.session != null -> sessionLine(s.session!!)
         party -> "Level ${s.partyLevel} reached"
         planned > 0 -> "Goal $doneDue/$planned · Lv $level ${Rules.title(level)}"
         else -> "Lv $level ${Rules.title(level)} · $into/${Rules.need(level)} XP"
@@ -188,7 +189,7 @@ private fun WidgetContent(context: Context, s: TodoState) {
         }
 
         if (!compact) {
-            Text(text = meta, style = TextStyle(color = if (party) accent else soft, fontSize = 12.sp), maxLines = 1)
+            Text(text = meta, style = TextStyle(color = if (party || s.session != null) accent else soft, fontSize = 12.sp), maxLines = 1)
             Spacer(GlanceModifier.height(8.dp))
             LinearProgressIndicator(
                 progress = if (glow) 1f else if (planned > 0) doneDue / planned.toFloat() else into / Rules.need(level).toFloat(),

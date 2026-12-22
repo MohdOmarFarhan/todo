@@ -2,4 +2,9 @@
 <resources>
     <string name="app_name">Level Up To-Do</string>
     <string name="widget_description">Tick off tasks, earn XP, keep your streak</string>
+    <string name="sc_new">New task</string>
+    <string name="sc_focus">Start focus</string>
+    <string name="sc_today">Today</string>
+    <string name="goal_widget_description">Today\'s goal ring and streak</string>
+    <string name="focus_widget_description">Start a focus session in one tap</string>
 </resources>

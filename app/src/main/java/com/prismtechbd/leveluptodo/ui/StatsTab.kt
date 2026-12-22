@@ -146,6 +146,16 @@ private fun StatsMain(s: TodoState, onBadges: () -> Unit) {
             Tile("Perfect days", "${Rules.perfectDays(s, today)}", Modifier.weight(1f))
             Tile("Best day", "${s.log.values.maxOrNull() ?: 0} tasks", Modifier.weight(1f))
         }
+        val focusRecs = s.records.filter { it.kind == "focus" }
+        val fl = com.prismtechbd.leveluptodo.data.Focus::label
+        Row(Modifier.fillMaxWidth()) {
+            Tile("Focus today", fl(focusRecs.filter { it.day == today }.sumOf { it.minutes }), Modifier.weight(1f))
+            Tile("Focus this week", fl(focusRecs.filter { it.day >= Rules.weekStartDay(s, today) }.sumOf { it.minutes }), Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth()) {
+            Tile("Focus all time", fl(focusRecs.sumOf { it.minutes }), Modifier.weight(1f))
+            Tile("Longest session", fl(focusRecs.maxOfOrNull { it.minutes } ?: 0), Modifier.weight(1f))
+        }
         Row(Modifier.fillMaxWidth()) {
             Tile("Freezes used", "${s.freezeDays.size}", Modifier.weight(1f))
             Tile("Days off", "${s.breaks.size}", Modifier.weight(1f))
@@ -223,7 +233,10 @@ private fun Bars(s: TodoState, days: List<Long>, today: Long, label: (Long) -> S
 @Composable
 private fun Heatmap(s: TodoState, today: Long) {
     val p = LocalPalette.current
-    var percent by remember { mutableStateOf(true) }
+    var mode by remember { mutableStateOf(0) }
+    val percent = mode == 0
+    val focusByDay = s.records.filter { it.kind == "focus" }.groupBy { it.day }.mapValues { e -> e.value.sumOf { it.minutes } }
+    val maxFocus = maxOf(60, focusByDay.values.maxOrNull() ?: 0)
     var picked by remember { mutableStateOf<Long?>(today) }
     val thisWeek = Rules.weekStartDay(s, today)
     val start = thisWeek - 52 * 7
@@ -233,6 +246,11 @@ private fun Heatmap(s: TodoState, today: Long) {
     fun level(day: Long): Float? {
         if (day > today) return null
         val n = s.log[day] ?: 0
+        if (mode == 2) {
+            val fm = focusByDay[day] ?: 0
+            val f = fm.toFloat() / maxFocus
+            return when { fm == 0 -> 0f; f > 0.75f -> 1f; f > 0.5f -> 0.75f; f > 0.25f -> 0.5f; else -> 0.25f }
+        }
         if (percent) {
             val plan = Rules.planFor(s, day, today)
             if (plan == null || plan.planned == 0) return if (n > 0) 1f else 0f
@@ -246,9 +264,12 @@ private fun Heatmap(s: TodoState, today: Long) {
     Column(Modifier.fillMaxWidth().group(p).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Last 12 months", color = p.soft, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            SelChip("Completion %", percent, { percent = true })
-            Spacer(Modifier.width(6.dp))
-            SelChip("Tasks done", !percent, { percent = false })
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SelChip("Completion %", mode == 0, { mode = 0 })
+            SelChip("Tasks done", mode == 1, { mode = 1 })
+            SelChip("Focus", mode == 2, { mode = 2 })
         }
         Spacer(Modifier.height(10.dp))
         val cell = 14.dp
@@ -257,7 +278,7 @@ private fun Heatmap(s: TodoState, today: Long) {
         Box(Modifier.fillMaxWidth().horizontalScroll(scroll)) {
             Canvas(
                 Modifier.width((cell + gap) * weeks).height((cell + gap) * 7)
-                    .pointerInput(percent) {
+                    .pointerInput(mode) {
                         detectTapGestures { pos ->
                             val step = (cell + gap).toPx()
                             val col = (pos.x / step).toInt()
@@ -294,7 +315,7 @@ private fun Heatmap(s: TodoState, today: Long) {
                     s.freezeDays.contains(d) -> "Saved by a freeze"
                     plan != null && plan.planned > 0 -> "${plan.done} of ${plan.planned} done (${plan.done * 100 / plan.planned}%)" + if (n > plan.done) " · $n total" else ""
                     else -> "$n done"
-                }
+                } + (focusByDay[d]?.let { " · ⏱ " + com.prismtechbd.leveluptodo.data.Focus.label(it) } ?: "")
                 dayLabel(d, today) + " · " + what
             }
             Text(detail, color = p.ink, fontSize = 13.sp, modifier = Modifier.weight(1f))

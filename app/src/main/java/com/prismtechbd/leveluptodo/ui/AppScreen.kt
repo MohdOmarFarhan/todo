@@ -74,7 +74,7 @@ private sealed interface Sheet {
 }
 
 @Composable
-fun AppScreen(addRequest: Int, openTask: Long?) {
+fun AppScreen(addRequest: Int, focusRequest: Int, openTask: Long?) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
@@ -86,6 +86,9 @@ fun AppScreen(addRequest: Int, openTask: Long?) {
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var confetti by remember { mutableIntStateOf(0) }
     var levelShown by remember { mutableIntStateOf(0) }
+    var focusFor by remember { mutableStateOf<Task?>(null) }
+    var focusPick by remember { mutableStateOf(false) }
+    var showFocus by remember { mutableStateOf(false) }
 
     val notifyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun askNotifications() {
@@ -104,6 +107,9 @@ fun AppScreen(addRequest: Int, openTask: Long?) {
         }
     }
     LaunchedEffect(addRequest) { if (addRequest > 0) { tab = 0; sheet = Sheet.New } }
+    LaunchedEffect(focusRequest, state != null) {
+        if (focusRequest > 0 && state != null) { if (state?.session != null) showFocus = true else { focusFor = null; focusPick = true } }
+    }
     LaunchedEffect(openTask, state != null) {
         val t = state?.tasks?.firstOrNull { it.id == openTask }
         if (t != null) { tab = 0; sheet = Sheet.Edit(t) }
@@ -174,6 +180,8 @@ fun AppScreen(addRequest: Int, openTask: Long?) {
                 }
             },
             bottomBar = {
+                Column {
+                if (s != null && s.session != null && !showFocus) FocusMiniBar(s) { showFocus = true }
                 NavigationBar(containerColor = if (p.glass) Color.White.copy(alpha = 0.12f) else p.ground, tonalElevation = 0.dp) {
                     val colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = p.onAccent, selectedTextColor = p.ink, indicatorColor = p.accent,
@@ -182,6 +190,7 @@ fun AppScreen(addRequest: Int, openTask: Long?) {
                     NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Filled.List, null) }, label = { Text("Tasks") }, colors = colors)
                     NavigationBarItem(tab == 1, { tab = 1 }, icon = { Icon(painterResource(R.drawable.ic_stats), null) }, label = { Text("Stats") }, colors = colors)
                     NavigationBarItem(tab == 2, { tab = 2 }, icon = { Icon(Icons.Filled.Settings, null) }, label = { Text("Settings") }, colors = colors)
+                }
                 }
             },
         ) { pad ->
@@ -197,6 +206,7 @@ fun AppScreen(addRequest: Int, openTask: Long?) {
                         onBreak = { reason -> change("Taking today off") { Rules.takeBreak(it, reason) } },
                         onEndBreak = { change(null) { Rules.endBreak(it) } },
                         onDismissNotice = { change(null) { it.copy(freezeNotice = -1) } },
+                        onFocus = { t -> if (s.session != null) showFocus = true else { focusFor = t; focusPick = true } },
                     )
                     1 -> StatsTab(s)
                     else -> SettingsTab(
@@ -262,6 +272,42 @@ fun AppScreen(addRequest: Int, openTask: Long?) {
                 },
                 onDelete = { id -> sheet = null; change("Task deleted") { Rules.delete(it, id) } },
                 onDismiss = { sheet = null },
+                onFocus = { t -> sheet = null; if (s.session != null) showFocus = true else { focusFor = t; focusPick = true } },
+            )
+        }
+
+        if (focusPick && s != null) {
+            FocusSheet(
+                s, focusFor,
+                onStart = { total, breaks ->
+                    focusPick = false
+                    if (!Reminders.canNotify(context)) askNotifications()
+                    scope.launch { Store.update(context) { com.prismtechbd.leveluptodo.data.Focus.start(it, focusFor?.id, total, breaks) }; showFocus = true }
+                },
+                onDismiss = { focusPick = false },
+            )
+        }
+        if (showFocus && s != null && s.session != null) {
+            FocusScreen(
+                s,
+                onPause = { change(null) { com.prismtechbd.leveluptodo.data.Focus.pause(it) } },
+                onResume = { change(null) { com.prismtechbd.leveluptodo.data.Focus.resume(it) } },
+                onStop = { showFocus = false; change(null) { com.prismtechbd.leveluptodo.data.Focus.finish(it, full = false) } },
+                onAddFive = { change(null) { com.prismtechbd.leveluptodo.data.Focus.addFive(it) } },
+                onMinimize = { showFocus = false },
+            )
+        }
+        val lf = s?.lastFocus
+        if (s != null && lf != null && lf.day == Rules.today()) {
+            LaunchedEffect(lf) {
+                showFocus = false
+                if (s.sounds && lf.full) Sounds.fanfare()
+                if (s.confetti && lf.full) confetti++
+            }
+            FocusDoneCard(
+                s,
+                onMarkDone = { id -> change(null) { it.copy(lastFocus = null) }; toggle(id) },
+                onClose = { change(null) { it.copy(lastFocus = null) } },
             )
         }
     }
