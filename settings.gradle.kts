@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "LevelUpTodo"
 include(":app")
+include(":desktop")
