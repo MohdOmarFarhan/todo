@@ -53,7 +53,8 @@ import androidx.glance.color.ColorProvider as DayNight
 internal class Colors(s: TodoState) {
     private val def = Themes.byId(s.theme)
     val glass = def.glass
-    fun c(pick: (Pal) -> Long, alpha: Float = 1f): ColorProvider =
+    fun c(pick: (Pal) -> Long): ColorProvider = c(pick, 1f)
+    fun c(pick: (Pal) -> Long, alpha: Float): ColorProvider =
         if (def.glass) ColorProvider(Color(pick(def.light)).copy(alpha = Color(pick(def.light)).alpha * alpha))
         else DayNight(day = Color(pick(def.light)).copy(alpha = alpha), night = Color(pick(def.dark)).copy(alpha = alpha))
     /** Plain ARGB ints for pictures drawn by the app, matching day or night mode now. */
