@@ -52,15 +52,22 @@ import androidx.glance.color.ColorProvider as DayNight
 
 internal class Colors(s: TodoState) {
     private val def = Themes.byId(s.theme)
-    private fun c(pick: (Pal) -> Long): ColorProvider =
-        if (def.glass) ColorProvider(Color(pick(def.light)))
-        else DayNight(day = Color(pick(def.light)), night = Color(pick(def.dark)))
+    val glass = def.glass
+    fun c(pick: (Pal) -> Long, alpha: Float = 1f): ColorProvider =
+        if (def.glass) ColorProvider(Color(pick(def.light)).copy(alpha = Color(pick(def.light)).alpha * alpha))
+        else DayNight(day = Color(pick(def.light)).copy(alpha = alpha), night = Color(pick(def.dark)).copy(alpha = alpha))
+    /** Plain ARGB ints for pictures drawn by the app, matching day or night mode now. */
+    fun ints(context: Context): Pal {
+        val night = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        return if (def.glass || !night) def.light else def.dark
+    }
     val ground = def.widgetGround?.let { ColorProvider(Color(it)) } ?: c { it.ground }
     val ink = c { it.ink }
     val soft = c { it.soft }
     val accent = c { it.accent }
     val onAccent = c { it.onAccent }
     val track = c { it.track }
+    val box = c { it.box }
 }
 
 /** When the whole session ends, counting pauses so far. */
@@ -112,6 +119,31 @@ private fun GoalContent(context: Context, s: TodoState) {
         GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(24.dp).background(k.ground)
             .padding(16.dp).clickable(openApp(context, null)),
     ) {
+        if (s.widgetStyle != "classic") {
+            val pal = k.ints(context)
+            Text("Today's goal", style = TextStyle(color = k.soft, fontSize = 13.sp), maxLines = 1)
+            Spacer(GlanceModifier.defaultWeight())
+            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Image(
+                    ImageProvider(ringBitmap(context, 64, if (planned > 0) done / planned.toFloat() else 0f, pal.track.toInt(), pal.accent.toInt(), pal.ink.toInt(), if (off) "off" else if (planned == 0) "–" else "$done/$planned")),
+                    contentDescription = "Goal $done of $planned", modifier = GlanceModifier.size(64.dp),
+                )
+                Spacer(GlanceModifier.width(10.dp))
+                Column(GlanceModifier.defaultWeight()) {
+                    Text(
+                        when { off -> "Day off"; planned == 0 -> "Free day"; met -> "Goal met"; else -> "${planned - done} to go" },
+                        style = TextStyle(color = if (met) k.accent else k.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold), maxLines = 2,
+                    )
+                }
+            }
+            Spacer(GlanceModifier.defaultWeight())
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(ImageProvider(R.drawable.ic_flame), contentDescription = null, colorFilter = ColorFilter.tint(k.accent), modifier = GlanceModifier.size(16.dp))
+                Spacer(GlanceModifier.width(4.dp))
+                Text("$streak-day streak" + if (s.freezes > 0) " · ❄${s.freezes}" else "", style = TextStyle(color = k.soft, fontSize = 12.sp), maxLines = 1)
+            }
+            return@Column
+        }
         Text("Today's goal", style = TextStyle(color = k.soft, fontSize = 13.sp), maxLines = 1)
         Text(
             when { off -> "Day off"; planned == 0 -> "—"; else -> "$done/$planned" },

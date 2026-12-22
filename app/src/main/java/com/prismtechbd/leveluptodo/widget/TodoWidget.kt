@@ -56,7 +56,7 @@ import com.prismtechbd.leveluptodo.data.TodoState
 import kotlinx.coroutines.flow.first
 import androidx.glance.color.ColorProvider as DayNight
 
-private val TaskIdKey = ActionParameters.Key<Long>("taskId")
+internal val TaskIdKey = ActionParameters.Key<Long>("taskId")
 
 class TodoWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
@@ -89,6 +89,11 @@ class ClearDoneAction : ActionCallback {
 
 @Composable
 private fun WidgetContent(context: Context, s: TodoState) {
+    when (s.widgetStyle) {
+        "ring" -> { RingStyle(context, s); return }
+        "cards" -> { CardsStyle(context, s); return }
+        "block" -> { BlockStyle(context, s); return }
+    }
     val def = Themes.byId(s.theme)
     fun color(pick: (Pal) -> Long): ColorProvider =
         if (def.glass) ColorProvider(Color(pick(def.light)))

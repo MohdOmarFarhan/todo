@@ -141,5 +141,7 @@ data class TodoState(
     val focusGoalDay: Long = -1,
     val keepScreenOn: Boolean = true,
     val quickAdd: Boolean = false,
+    /** Look of the Home screen widgets: classic, ring, cards or block. */
+    val widgetStyle: String = "ring",
     val nextStepId: Long = 1,
 )

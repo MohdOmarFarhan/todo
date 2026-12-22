@@ -66,6 +66,7 @@ private sealed interface Ask {
     data object DefaultRemind : Ask
     data object WeekStart : Ask
     data object FocusPattern : Ask
+    data object WidgetStyle : Ask
     data object FocusGoal : Ask
     data class Confirm(val title: String, val text: String, val button: String, val danger: Boolean, val change: (TodoState) -> TodoState, val done: String, val twice: Boolean = false) : Ask
     data class Restore(val state: TodoState) : Ask
@@ -107,6 +108,7 @@ fun SettingsTab(
         SectionLabel("Appearance")
         Column(Modifier.fillMaxWidth().group(p)) {
             SetRow(R.drawable.ic_palette, "Theme", Themes.byId(s.theme).name) { ask = Ask.Theme }
+            SetRow(R.drawable.ic_list, "Widget style", widgetStyles.firstOrNull { it.first == s.widgetStyle }?.second?.substringBefore(" ·") ?: "Ring") { ask = Ask.WidgetStyle }
         }
 
         SectionLabel("Tasks")
@@ -181,6 +183,11 @@ fun SettingsTab(
                 onPick = { i -> ask = null; onChange({ it.copy(weekStart = days[i]) }, null) }, onDismiss = { ask = null })
         }
         Ask.Lists -> ListsDialog(s, onChange, onDismiss = { ask = null })
+        Ask.WidgetStyle -> PickDialog(
+            "Widget style", widgetStyles.map { it.second to (it.first == s.widgetStyle) },
+            onPick = { i -> ask = null; onChange({ it.copy(widgetStyle = widgetStyles[i].first) }, null) },
+            onDismiss = { ask = null },
+        )
         Ask.FocusPattern -> {
             val opts = listOf(25 to 5, 45 to 15, 50 to 10, 90 to 20)
             PickDialog("Focus and break length", opts.map { (f, b) -> "$f min focus + $b min break" to (s.focusBlock == f && s.focusBreak == b) },
@@ -289,3 +296,5 @@ private fun ListsDialog(s: TodoState, onChange: ((TodoState) -> TodoState, Strin
             onConfirm = { deleting = null; onChange({ Rules.deleteList(it, id) }, "List deleted") }, onDismiss = { deleting = null })
     }
 }
+
+private val widgetStyles = listOf("ring" to "Ring · goal ring and priority strips", "cards" to "Cards · each task its own card", "block" to "Colour block · bold top, calm list", "classic" to "Classic · the original plain look")
