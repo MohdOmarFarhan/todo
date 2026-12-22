@@ -82,7 +82,9 @@ fun AppScreen(addRequest: Int, focusRequest: Int, openTask: Long?) {
     val state by remember { Store.flow(context) }.collectAsState(initial = null)
     val snack = remember { SnackbarHostState() }
 
-    var tab by remember { mutableIntStateOf(0) }
+    val pager = androidx.compose.foundation.pager.rememberPagerState(pageCount = { 3 })
+    val tab = pager.currentPage
+    fun goTab(i: Int) { scope.launch { pager.animateScrollToPage(i) } }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var confetti by remember { mutableIntStateOf(0) }
     var levelShown by remember { mutableIntStateOf(0) }
@@ -95,7 +97,10 @@ fun AppScreen(addRequest: Int, focusRequest: Int, openTask: Long?) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) notifyLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    LaunchedEffect(Unit) { Sounds.init(context); Store.refresh(context) }
+    LaunchedEffect(Unit) {
+        Sounds.init(context); Store.refresh(context)
+        runCatching { com.prismtechbd.leveluptodo.data.Backups.maybeRun(context) }
+    }
 
     // Achievements unlocked anywhere (here, on the widget or from a notification) are shown one by one.
     val unseen = state?.unseenBadges?.firstOrNull()
@@ -106,16 +111,16 @@ fun AppScreen(addRequest: Int, focusRequest: Int, openTask: Long?) {
             if (st != null && st.confetti) confetti++
         }
     }
-    LaunchedEffect(addRequest) { if (addRequest > 0) { tab = 0; sheet = Sheet.New } }
+    LaunchedEffect(addRequest) { if (addRequest > 0) { goTab(0); sheet = Sheet.New } }
     LaunchedEffect(focusRequest, state != null) {
         if (focusRequest > 0 && state != null) { if (state?.session != null) showFocus = true else { focusFor = null; focusPick = true } }
     }
     LaunchedEffect(openTask, state != null) {
         val t = state?.tasks?.firstOrNull { it.id == openTask }
-        if (t != null) { tab = 0; sheet = Sheet.Edit(t) }
+        if (t != null) { goTab(0); sheet = Sheet.Edit(t) }
     }
     LaunchedEffect(levelShown) { if (levelShown > 0) { delay(2800); levelShown = 0 } }
-    BackHandler(enabled = tab != 0) { tab = 0 }
+    BackHandler(enabled = tab != 0) { goTab(0) }
 
     /** Applies a change; if [undoLabel] is set, offers Undo, which puts back the state from before. */
     fun change(undoLabel: String?, block: (TodoState) -> TodoState) {
@@ -187,15 +192,16 @@ fun AppScreen(addRequest: Int, focusRequest: Int, openTask: Long?) {
                         selectedIconColor = p.onAccent, selectedTextColor = p.ink, indicatorColor = p.accent,
                         unselectedIconColor = p.soft, unselectedTextColor = p.soft,
                     )
-                    NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Filled.List, null) }, label = { Text("Tasks") }, colors = colors)
-                    NavigationBarItem(tab == 1, { tab = 1 }, icon = { Icon(painterResource(R.drawable.ic_stats), null) }, label = { Text("Stats") }, colors = colors)
-                    NavigationBarItem(tab == 2, { tab = 2 }, icon = { Icon(Icons.Filled.Settings, null) }, label = { Text("Settings") }, colors = colors)
+                    NavigationBarItem(tab == 0, { goTab(0) }, icon = { Icon(Icons.Filled.List, null) }, label = { Text("Tasks") }, colors = colors)
+                    NavigationBarItem(tab == 1, { goTab(1) }, icon = { Icon(painterResource(R.drawable.ic_stats), null) }, label = { Text("Stats") }, colors = colors)
+                    NavigationBarItem(tab == 2, { goTab(2) }, icon = { Icon(Icons.Filled.Settings, null) }, label = { Text("Settings") }, colors = colors)
                 }
                 }
             },
         ) { pad ->
-            Box(Modifier.fillMaxSize().padding(pad)) {
-                if (s != null) when (tab) {
+            androidx.compose.foundation.pager.HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().padding(pad), key = { it }) { page ->
+              Box(Modifier.fillMaxSize()) {
+                if (s != null) when (page) {
                     0 -> TasksTab(
                         s,
                         onToggle = ::toggle,
@@ -207,6 +213,7 @@ fun AppScreen(addRequest: Int, focusRequest: Int, openTask: Long?) {
                         onEndBreak = { change(null) { Rules.endBreak(it) } },
                         onDismissNotice = { change(null) { it.copy(freezeNotice = -1) } },
                         onFocus = { t -> if (s.session != null) showFocus = true else { focusFor = t; focusPick = true } },
+                        onCountdown = { block -> change(null, block) },
                     )
                     1 -> StatsTab(s)
                     else -> SettingsTab(
@@ -216,6 +223,7 @@ fun AppScreen(addRequest: Int, focusRequest: Int, openTask: Long?) {
                         askNotifications = ::askNotifications,
                     )
                 }
+              }
             }
         }
 

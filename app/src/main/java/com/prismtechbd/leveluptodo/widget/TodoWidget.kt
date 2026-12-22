@@ -137,6 +137,7 @@ private fun WidgetContent(context: Context, s: TodoState) {
     }
     val meta = when {
         s.session != null -> sessionLine(s.session!!)
+        com.prismtechbd.leveluptodo.data.Countdowns.widgetLine(s, today) != null -> com.prismtechbd.leveluptodo.data.Countdowns.widgetLine(s, today)!!
         party -> "Level ${s.partyLevel} reached"
         planned > 0 -> "Goal $doneDue/$planned · Lv $level ${Rules.title(level)}"
         else -> "Lv $level ${Rules.title(level)} · $into/${Rules.need(level)} XP"

@@ -65,6 +65,8 @@ import com.prismtechbd.leveluptodo.data.Remind
 import com.prismtechbd.leveluptodo.data.Repeat
 import com.prismtechbd.leveluptodo.data.Rules
 import com.prismtechbd.leveluptodo.data.Task
+import com.prismtechbd.leveluptodo.data.Countdown
+import com.prismtechbd.leveluptodo.data.Countdowns
 import com.prismtechbd.leveluptodo.data.TaskList
 import com.prismtechbd.leveluptodo.data.TodoState
 
@@ -87,12 +89,15 @@ fun TasksTab(
     onEndBreak: () -> Unit,
     onDismissNotice: () -> Unit,
     onFocus: (Task?) -> Unit,
+    onCountdown: ((TodoState) -> TodoState) -> Unit = {},
 ) {
     val p = LocalPalette.current
     val today = Rules.today()
     var filter by remember { mutableStateOf<Filter>(Filter.All) }
     var askBreak by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
+    var editCd by remember { mutableStateOf<Countdown?>(null) }
+    var newCd by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val lists = s.lists.associateBy { it.id }
 
@@ -116,7 +121,8 @@ fun TasksTab(
     val planned = Rules.plannedToday(s, today)
 
     Column(Modifier.fillMaxSize()) {
-        Header(s, today, onClear, onTakeBreak = { askBreak = true }, onEndBreak = onEndBreak, onFocus = { onFocus(null) }, onSearch = { searching = !searching; query = "" })
+        Header(s, today, onClear, onTakeBreak = { askBreak = true }, onEndBreak = onEndBreak, onFocus = { onFocus(null) }, onSearch = { searching = !searching; query = "" }, onAddCountdown = { newCd = true })
+        CountdownStrip(s) { c -> if (c == null) newCd = true else editCd = c }
 
         // Banners: a day off, a freeze that saved the streak, or an empty day.
         when {
@@ -193,6 +199,14 @@ fun TasksTab(
         }
     }
 
+    if (newCd || editCd != null) {
+        CountdownDialog(
+            editCd,
+            onSave = { c -> newCd = false; editCd = null; onCountdown { Countdowns.save(it, c) } },
+            onDelete = { id -> newCd = false; editCd = null; onCountdown { Countdowns.delete(it, id) } },
+            onDismiss = { newCd = false; editCd = null },
+        )
+    }
     if (askBreak) {
         val reasons = listOf("No reason", "Sick", "Travel", "Family", "Rest", "Exam break")
         PickDialog(
@@ -240,7 +254,7 @@ private fun GoalRing(done: Int, planned: Int, size: Int = 76) {
 }
 
 @Composable
-private fun Header(s: TodoState, today: Long, onClear: () -> Unit, onTakeBreak: () -> Unit, onEndBreak: () -> Unit, onFocus: () -> Unit, onSearch: () -> Unit) {
+private fun Header(s: TodoState, today: Long, onClear: () -> Unit, onTakeBreak: () -> Unit, onEndBreak: () -> Unit, onFocus: () -> Unit, onSearch: () -> Unit, onAddCountdown: () -> Unit) {
     val p = LocalPalette.current
     val planned = Rules.plannedToday(s, today)
     val doneDue = Rules.doneDueToday(s, today)
@@ -292,6 +306,10 @@ private fun Header(s: TodoState, today: Long, onClear: () -> Unit, onTakeBreak: 
                     androidx.compose.material3.DropdownMenuItem(
                         text = { Text("Start a focus session") },
                         onClick = { menu = false; onFocus() },
+                    )
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text("Add a countdown") },
+                        onClick = { menu = false; onAddCountdown() },
                     )
                     androidx.compose.material3.DropdownMenuItem(
                         text = { Text(if (onBreak) "End day off" else "Take today off") },

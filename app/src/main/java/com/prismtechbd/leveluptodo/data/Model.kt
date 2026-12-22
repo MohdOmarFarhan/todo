@@ -141,7 +141,25 @@ data class TodoState(
     val focusGoalDay: Long = -1,
     val keepScreenOn: Boolean = true,
     val quickAdd: Boolean = false,
+    val countdowns: List<Countdown> = emptyList(),
+    val nextCountdownId: Long = 1,
+    val countdownOnWidget: Boolean = true,
+    /** off, weekly or daily. */
+    val autoBackup: String = "off",
+    val backupUri: String? = null,
+    val lastBackup: Long = 0,
+    val dnd: Boolean = false,
     /** Look of the Home screen widgets: classic, ring, cards or block. */
     val widgetStyle: String = "ring",
     val nextStepId: Long = 1,
+)
+
+/** A date to count down to, like an exam. [day] is an epoch day. */
+@Serializable
+data class Countdown(
+    val id: Long = 0,
+    val name: String,
+    val day: Long,
+    val emoji: String = "🎯",
+    val color: Long = 0xFFE07A5F,
 )

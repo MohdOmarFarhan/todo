@@ -138,7 +138,8 @@ private class Day(s: TodoState) {
     val shown = shownTasks(s, today)
     val hero = when { off -> "Day off"; met -> "Goal met"; planned == 0 -> "Free day"; else -> "$left to go" }
     val frac = if (planned > 0) done / planned.toFloat() else 0f
-    val meta = s.session?.let { sessionLine(it) } ?: "$streak-day streak · Lv $level ${Rules.title(level)}"
+    val countdown = com.prismtechbd.leveluptodo.data.Countdowns.widgetLine(s, today)
+    val meta = s.session?.let { sessionLine(it) } ?: countdown ?: "$streak-day streak · Lv $level ${Rules.title(level)}"
 }
 
 private fun addAction(context: Context) = actionStartActivity(
@@ -238,7 +239,7 @@ internal fun CardsStyle(context: Context, s: TodoState) {
         ) {
             Column(GlanceModifier.defaultWeight()) {
                 Text(
-                    s.session?.let { sessionLine(it) } ?: "Today · Lv ${d.level}" + if (d.planned > 0) " · ${d.done}/${d.planned}" else "",
+                    s.session?.let { sessionLine(it) } ?: d.countdown ?: "Today · Lv ${d.level}" + if (d.planned > 0) " · ${d.done}/${d.planned}" else "",
                     style = TextStyle(color = k.c({ it.onAccent }, 0.8f), fontSize = 12.sp), maxLines = 1,
                 )
                 Text(d.hero, style = TextStyle(color = k.onAccent, fontSize = 22.sp, fontWeight = FontWeight.Bold), maxLines = 1)
@@ -297,7 +298,7 @@ internal fun BlockStyle(context: Context, s: TodoState) {
         Column(GlanceModifier.fillMaxWidth().background(k.accent).padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 14.dp)) {
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    s.session?.let { sessionLine(it) } ?: "$date · 🔥 ${d.streak}",
+                    s.session?.let { sessionLine(it) } ?: d.countdown ?: "$date · 🔥 ${d.streak}",
                     style = TextStyle(color = k.c({ it.onAccent }, 0.8f), fontSize = 12.sp, fontWeight = FontWeight.Medium),
                     maxLines = 1, modifier = GlanceModifier.defaultWeight(),
                 )

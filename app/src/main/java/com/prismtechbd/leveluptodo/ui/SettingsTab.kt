@@ -67,6 +67,8 @@ private sealed interface Ask {
     data object WeekStart : Ask
     data object FocusPattern : Ask
     data object WidgetStyle : Ask
+    data object AutoBackup : Ask
+    data object AutoList : Ask
     data object FocusGoal : Ask
     data class Confirm(val title: String, val text: String, val button: String, val danger: Boolean, val change: (TodoState) -> TodoState, val done: String, val twice: Boolean = false) : Ask
     data class Restore(val state: TodoState) : Ask
@@ -90,6 +92,24 @@ fun SettingsTab(
             onMessage("Backup saved")
         }.onFailure { onMessage("Couldn't save the backup") }
     }
+    var pendingEvery by remember { mutableStateOf("weekly") }
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) runCatching {
+            com.prismtechbd.leveluptodo.data.Backups.takeFolder(context, uri)
+            val next = s.copy(autoBackup = pendingEvery, backupUri = uri.toString())
+            val ok = com.prismtechbd.leveluptodo.data.Backups.write(context, next)
+            onChange({ it.copy(autoBackup = pendingEvery, backupUri = uri.toString(), lastBackup = if (ok) com.prismtechbd.leveluptodo.data.Rules.today() else it.lastBackup) }, null)
+            onMessage(if (ok) "Auto-backup is on. First backup saved." else "Auto-backup is on, but the first backup couldn't be saved")
+        }.onFailure { onMessage("Couldn't use that folder") }
+    }
+    var dndTick by remember { mutableStateOf(0) }
+    val dndOk = remember(dndTick, permTick) { com.prismtechbd.leveluptodo.reminders.Dnd.granted(context) }
+    val life = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(life) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) dndTick++ }
+        life.lifecycle.addObserver(obs)
+        onDispose { life.lifecycle.removeObserver(obs) }
+    }
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) runCatching {
             val text = context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
@@ -108,6 +128,7 @@ fun SettingsTab(
         SectionLabel("Appearance")
         Column(Modifier.fillMaxWidth().group(p)) {
             SetRow(R.drawable.ic_palette, "Theme", Themes.byId(s.theme).name) { ask = Ask.Theme }
+            ToggleRow(R.drawable.ic_calendar, "Next countdown on widget", s.countdownOnWidget) { v -> onChange({ it.copy(countdownOnWidget = v) }, null) }
             SetRow(R.drawable.ic_list, "Widget style", widgetStyles.firstOrNull { it.first == s.widgetStyle }?.second?.substringBefore(" ·") ?: "Ring") { ask = Ask.WidgetStyle }
         }
 
@@ -144,6 +165,16 @@ fun SettingsTab(
             SetRow(R.drawable.ic_clock, "Focus and break length", "${s.focusBlock} + ${s.focusBreak} min") { ask = Ask.FocusPattern }
             SetRow(R.drawable.ic_flag, "Daily focus goal", if (s.focusGoalMin == 0) "Off" else com.prismtechbd.leveluptodo.data.Focus.label(s.focusGoalMin)) { ask = Ask.FocusGoal }
             ToggleRow(R.drawable.ic_palette, "Keep screen on while focusing", s.keepScreenOn) { v -> onChange({ it.copy(keepScreenOn = v) }, null) }
+            ToggleRow(R.drawable.ic_bell, "Do Not Disturb while focusing", s.dnd) { v ->
+                onChange({ it.copy(dnd = v) }, null)
+                if (v && !dndOk) {
+                    onMessage("Allow Level Up To-Do in the list, then come back")
+                    runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+                }
+            }
+            if (s.dnd && !dndOk) SetRow(R.drawable.ic_bell, "Do Not Disturb access", "Not allowed · tap to allow", warn = true) {
+                runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+            }
             ToggleRow(R.drawable.ic_bell, "Quick-add notification", s.quickAdd) { v -> onChange({ it.copy(quickAdd = v) }, null); if (v && !notifyOk) askNotifications() }
         }
 
@@ -151,6 +182,16 @@ fun SettingsTab(
         Column(Modifier.fillMaxWidth().group(p)) {
             SetRow(R.drawable.ic_download, "Back up to file", null) { backup.launch("LevelUpTodo-backup-${LocalDate.now()}.json") }
             SetRow(R.drawable.ic_upload, "Restore from file", null) { restore.launch(arrayOf("application/json", "text/plain", "*/*")) }
+            SetRow(
+                R.drawable.ic_download, "Auto-backup",
+                when {
+                    s.autoBackup == "off" || s.backupUri == null -> "Off"
+                    else -> (if (s.autoBackup == "daily") "Daily" else "Weekly") + " · " + (com.prismtechbd.leveluptodo.data.Backups.folderName(s.backupUri) ?: "")
+                },
+            ) { ask = Ask.AutoBackup }
+            if (s.backupUri != null && s.autoBackup != "off") {
+                SetRow(R.drawable.ic_upload, "Restore from auto-backup", null) { ask = Ask.AutoList }
+            }
             SetRow(R.drawable.ic_flame, "Reset streak", null) {
                 ask = Ask.Confirm("Reset streak?", "Your streak goes back to 0. Your history and stats stay.", "Reset", false, Rules::resetStreak, "Streak reset")
             }
@@ -183,6 +224,21 @@ fun SettingsTab(
                 onPick = { i -> ask = null; onChange({ it.copy(weekStart = days[i]) }, null) }, onDismiss = { ask = null })
         }
         Ask.Lists -> ListsDialog(s, onChange, onDismiss = { ask = null })
+        Ask.AutoBackup -> {
+            val opts = listOf("off" to "Off", "weekly" to "Weekly, keep last 5", "daily" to "Daily, keep last 5", "folder" to "Change folder")
+            PickDialog("Auto-backup", opts.filter { it.first != "folder" || s.backupUri != null }.map { it.second to (it.first == s.autoBackup) },
+                onPick = { i ->
+                    ask = null
+                    val choice = opts.filter { it.first != "folder" || s.backupUri != null }[i].first
+                    when {
+                        choice == "off" -> onChange({ it.copy(autoBackup = "off") }, null)
+                        choice == "folder" -> { pendingEvery = if (s.autoBackup == "off") "weekly" else s.autoBackup; onMessage("Pick a folder, like Documents"); pickFolder.launch(null) }
+                        s.backupUri == null -> { pendingEvery = choice; onMessage("Pick a folder, like Documents"); pickFolder.launch(null) }
+                        else -> onChange({ it.copy(autoBackup = choice) }, null)
+                    }
+                }, onDismiss = { ask = null })
+        }
+        Ask.AutoList -> AutoBackupList(s.backupUri ?: "", onPick = { st -> ask = Ask.Restore(st) }, onFail = { ask = null; onMessage("Couldn't read that backup") }, onDismiss = { ask = null })
         Ask.WidgetStyle -> PickDialog(
             "Widget style", widgetStyles.map { it.second to (it.first == s.widgetStyle) },
             onPick = { i -> ask = null; onChange({ it.copy(widgetStyle = widgetStyles[i].first) }, null) },
@@ -298,3 +354,40 @@ private fun ListsDialog(s: TodoState, onChange: ((TodoState) -> TodoState, Strin
 }
 
 private val widgetStyles = listOf("ring" to "Ring · goal ring and priority strips", "cards" to "Cards · each task its own card", "block" to "Colour block · bold top, calm list", "classic" to "Classic · the original plain look")
+
+@Composable
+private fun AutoBackupList(uri: String, onPick: (TodoState) -> Unit, onFail: () -> Unit, onDismiss: () -> Unit) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    var items by remember { mutableStateOf<List<com.prismtechbd.leveluptodo.data.Backups.Item>?>(null) }
+    androidx.compose.runtime.LaunchedEffect(uri) {
+        items = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { com.prismtechbd.leveluptodo.data.Backups.list(context, uri) }.getOrDefault(emptyList())
+        }
+    }
+    val fmt = java.text.SimpleDateFormat("EEE d MMM yyyy, h:mm a", java.util.Locale.getDefault())
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = if (p.glass) Color(0xFF2B2350) else p.ground, titleContentColor = p.ink, textContentColor = p.ink,
+        title = { Text("Restore from auto-backup") },
+        text = {
+            Column {
+                val list = items
+                when {
+                    list == null -> Text("Looking…", color = p.soft)
+                    list.isEmpty() -> Text("No auto-backups in that folder yet.", color = p.soft)
+                    else -> list.forEach { b ->
+                        Text(
+                            fmt.format(java.util.Date(b.modified)), color = p.ink, fontSize = 16.sp,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                                val st = com.prismtechbd.leveluptodo.data.Backups.read(context, b.uri)
+                                if (st != null) onPick(st) else onFail()
+                            }.padding(vertical = 12.dp, horizontal = 4.dp),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close", color = p.ink) } },
+    )
+}

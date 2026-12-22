@@ -54,7 +54,7 @@ object Store {
     /** One copy of the state for the whole app process (screen, widgets, reminders), worked out off the main thread. */
     private fun shared(app: Context): StateFlow<TodoState?> = shared ?: synchronized(this) {
         shared ?: app.todoStore.data
-            .map { Rules.normalize(decodeCached(it[KEY])) }
+            .map { Countdowns.clean(Rules.normalize(decodeCached(it[KEY]))) }
             .flowOn(Dispatchers.Default)
             .stateIn(scope, SharingStarted.Eagerly, null)
             .also { shared = it }
@@ -74,7 +74,7 @@ object Store {
         shared(app)
         var result = TodoState()
         app.todoStore.edit { prefs ->
-            result = Rules.applyBadges(Focus.finishIfDone(Rules.normalize(change(Focus.finishIfDone(Rules.normalize(decodeCached(prefs[KEY])))))))
+            result = Countdowns.clean(Rules.applyBadges(Focus.finishIfDone(Rules.normalize(change(Focus.finishIfDone(Rules.normalize(decodeCached(prefs[KEY]))))))))
             prefs[KEY] = encode(result)
         }
         if (wait) {
@@ -90,6 +90,7 @@ object Store {
     private suspend fun effects(app: Context, s: TodoState) {
         runCatching { Reminders.scheduleAll(app, s) }
         runCatching { com.prismtechbd.leveluptodo.reminders.FocusEngine.sync(app, s) }
+        runCatching { com.prismtechbd.leveluptodo.reminders.Dnd.apply(app, s) }
         runCatching { TodoWidget().updateAll(app) }
         runCatching { com.prismtechbd.leveluptodo.widget.GoalWidget().updateAll(app) }
         runCatching { com.prismtechbd.leveluptodo.widget.FocusWidget().updateAll(app) }

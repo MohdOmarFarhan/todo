@@ -35,6 +35,9 @@ object Reminders {
     const val ACTION_CHECKIN = "com.prismtechbd.leveluptodo.CHECKIN"
     const val ACTION_BREAK = "com.prismtechbd.leveluptodo.BREAK"
     const val CHECKIN_ID = 900_001
+    const val ACTION_COUNTDOWN = "com.prismtechbd.leveluptodo.COUNTDOWN"
+    const val EXTRA_COUNTDOWN = "countdownId"
+    private const val KEY_CD = "countdowns"
     private const val PREFS = "reminders"
     private const val KEY_IDS = "scheduled"
 
@@ -75,6 +78,54 @@ object Reminders {
         prefs.edit().putStringSet(KEY_IDS, ids).apply()
         scheduleMidnight(context)
         scheduleCheckin(context, s)
+        scheduleCountdowns(context, s)
+    }
+
+    private fun countdownIntent(context: Context, id: Long, before: Boolean): PendingIntent = PendingIntent.getBroadcast(
+        context, (-1000 - id * 2 - if (before) 1 else 0).toInt(),
+        Intent(context, ReminderReceiver::class.java).setAction(ACTION_COUNTDOWN).putExtra(EXTRA_COUNTDOWN, id),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /** 8 AM the day before and on the day. */
+    private fun scheduleCountdowns(context: Context, s: TodoState) {
+        val am = context.getSystemService(AlarmManager::class.java)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs.getStringSet(KEY_CD, emptySet())!!.forEach { id ->
+            am.cancel(countdownIntent(context, id.toLong(), true)); am.cancel(countdownIntent(context, id.toLong(), false))
+        }
+        val zone = ZoneId.systemDefault()
+        val now = System.currentTimeMillis()
+        val ids = mutableSetOf<String>()
+        s.countdowns.forEach { c ->
+            for (before in listOf(true, false)) {
+                val day = LocalDate.ofEpochDay(if (before) c.day - 1 else c.day)
+                val at = day.atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
+                if (at > now) { setAlarm(context, at, countdownIntent(context, c.id, before)); ids += c.id.toString() }
+            }
+        }
+        prefs.edit().putStringSet(KEY_CD, ids).apply()
+    }
+
+    fun showCountdown(context: Context, c: com.prismtechbd.leveluptodo.data.Countdown) {
+        if (!canNotify(context)) return
+        ensureChannel(context)
+        val n = c.day - com.prismtechbd.leveluptodo.data.Rules.today()
+        if (n < 0 || n > 1) return
+        val open = PendingIntent.getActivity(
+            context, 800_000 + c.id.toInt(),
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val b = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_calendar)
+            .setContentTitle("${c.emoji} ${c.name} " + if (n == 0L) "is today" else "is tomorrow")
+            .setContentText(if (n == 0L) "Good luck. You've got this." else "One day to go. Plan your prep for today.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
+        runCatching { NotificationManagerCompat.from(context).notify(800_000 + c.id.toInt(), b) }
     }
 
     /** The morning "No tasks today?" check, at the time chosen in Settings. */
@@ -181,6 +232,12 @@ class ReminderReceiver : BroadcastReceiver() {
         Reminders.scope.launch {
             try {
                 val s = Store.refresh(context)
+                runCatching { com.prismtechbd.leveluptodo.data.Backups.maybeRun(context) }
+                if (intent.action == Reminders.ACTION_COUNTDOWN) {
+                    val id = intent.getLongExtra(Reminders.EXTRA_COUNTDOWN, -1)
+                    s.countdowns.firstOrNull { it.id == id }?.let { Reminders.showCountdown(context, it) }
+                    return@launch
+                }
                 if (intent.action == Reminders.ACTION_CHECKIN) {
                     if (s.checkin && Rules.plannedToday(s) == 0 && !Rules.onBreak(s)) Reminders.showCheckin(context)
                     return@launch

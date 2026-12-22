@@ -119,6 +119,7 @@ object FocusEngine {
         if (!Reminders.canNotify(context)) return
         channels(context)
         val b = NotificationCompat.Builder(context, ALERT)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setSmallIcon(R.drawable.ic_clock)
             .setContentTitle(title)
             .setContentText(text)
