@@ -63,8 +63,9 @@ class TodoWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initial = Store.flow(context).first()
+        val states = Store.flow(context)
         provideContent {
-            val state by Store.flow(context).collectAsState(initial = initial)
+            val state by states.collectAsState(initial = initial)
             WidgetContent(context, state)
         }
     }

@@ -79,7 +79,7 @@ fun AppScreen(addRequest: Int, focusRequest: Int, openTask: Long?) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val p = LocalPalette.current
-    val state by Store.flow(context).collectAsState(initial = null)
+    val state by remember { Store.flow(context) }.collectAsState(initial = null)
     val snack = remember { SnackbarHostState() }
 
     var tab by remember { mutableIntStateOf(0) }
@@ -121,11 +121,11 @@ fun AppScreen(addRequest: Int, focusRequest: Int, openTask: Long?) {
     fun change(undoLabel: String?, block: (TodoState) -> TodoState) {
         scope.launch {
             val before = Store.current(context)
-            Store.update(context, block)
+            Store.update(context, wait = false, change = block)
             if (undoLabel != null) {
                 snack.currentSnackbarData?.dismiss()
                 val r = snack.showSnackbar(undoLabel, actionLabel = "Undo", duration = SnackbarDuration.Short)
-                if (r == SnackbarResult.ActionPerformed) Store.update(context) { before }
+                if (r == SnackbarResult.ActionPerformed) Store.update(context, wait = false) { before }
             }
         }
     }
@@ -136,7 +136,7 @@ fun AppScreen(addRequest: Int, focusRequest: Int, openTask: Long?) {
         scope.launch {
             val before = Store.current(context)
             var result: ToggleResult? = null
-            val after = Store.update(context) { cur -> Rules.toggle(cur, id).also { result = it }.state }
+            val after = Store.update(context, wait = false) { cur -> Rules.toggle(cur, id).also { result = it }.state }
             val r = result ?: return@launch
             if (after.haptics) when (r.celebration) {
                 Celebration.TASK -> haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -159,7 +159,7 @@ fun AppScreen(addRequest: Int, focusRequest: Int, openTask: Long?) {
             }
             snack.currentSnackbarData?.dismiss()
             if (snack.showSnackbar(label, actionLabel = "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
-                Store.update(context) { before }
+                Store.update(context, wait = false) { before }
             }
         }
     }
@@ -211,7 +211,7 @@ fun AppScreen(addRequest: Int, focusRequest: Int, openTask: Long?) {
                     1 -> StatsTab(s)
                     else -> SettingsTab(
                         s,
-                        onChange = { block, msg -> scope.launch { Store.update(context, block); if (msg != null) message(msg) } },
+                        onChange = { block, msg -> scope.launch { Store.update(context, wait = false, change = block); if (msg != null) message(msg) } },
                         onMessage = ::message,
                         askNotifications = ::askNotifications,
                     )
@@ -282,7 +282,7 @@ fun AppScreen(addRequest: Int, focusRequest: Int, openTask: Long?) {
                 onStart = { total, breaks ->
                     focusPick = false
                     if (!Reminders.canNotify(context)) askNotifications()
-                    scope.launch { Store.update(context) { com.prismtechbd.leveluptodo.data.Focus.start(it, focusFor?.id, total, breaks) }; showFocus = true }
+                    scope.launch { Store.update(context, wait = false) { com.prismtechbd.leveluptodo.data.Focus.start(it, focusFor?.id, total, breaks) }; showFocus = true }
                 },
                 onDismiss = { focusPick = false },
             )

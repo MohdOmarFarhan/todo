@@ -96,8 +96,9 @@ class GoalWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initial = Store.flow(context).first()
+        val states = Store.flow(context)
         provideContent {
-            val s by Store.flow(context).collectAsState(initial = initial)
+            val s by states.collectAsState(initial = initial)
             GoalContent(context, s)
         }
     }
@@ -175,8 +176,9 @@ class FocusWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initial = Store.flow(context).first()
+        val states = Store.flow(context)
         provideContent {
-            val s by Store.flow(context).collectAsState(initial = initial)
+            val s by states.collectAsState(initial = initial)
             FocusContent(context, s)
         }
     }

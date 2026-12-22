@@ -23,7 +23,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         handle(intent)
         setContent {
-            val state by Store.flow(this).collectAsState(initial = null)
+            val state by androidx.compose.runtime.remember { Store.flow(this) }.collectAsState(initial = null)
             LevelUpTheme(state?.theme) {
                 AppScreen(addRequest = addRequests.intValue, focusRequest = focusRequests.intValue, openTask = openTask.value)
             }

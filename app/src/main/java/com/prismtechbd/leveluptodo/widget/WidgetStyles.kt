@@ -58,10 +58,17 @@ private val MID = ColorProvider(Color(0xFFE0A85C))
 
 // ---------- Pictures drawn by the app ----------
 
+/** Pictures are kept, so a widget redraw only paints what changed. */
+private val pictures = android.util.LruCache<String, Bitmap>(24)
+private inline fun cached(key: String, make: () -> Bitmap): Bitmap = pictures.get(key) ?: make().also { pictures.put(key, it) }
+
 private fun px(context: Context, dp: Int) = (dp * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
 
 /** A progress ring with a bold label in the middle. */
-internal fun ringBitmap(context: Context, dp: Int, frac: Float, track: Int, accent: Int, ink: Int, label: String): Bitmap {
+internal fun ringBitmap(context: Context, dp: Int, frac: Float, track: Int, accent: Int, ink: Int, label: String): Bitmap =
+    cached("r$dp/$frac/$track/$accent/$ink/$label") { drawRing(context, dp, frac, track, accent, ink, label) }
+
+private fun drawRing(context: Context, dp: Int, frac: Float, track: Int, accent: Int, ink: Int, label: String): Bitmap {
     val size = px(context, dp)
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
@@ -85,15 +92,15 @@ internal fun ringBitmap(context: Context, dp: Int, frac: Float, track: Int, acce
 }
 
 /** A soft quarter circle for the top corner. */
-private fun blobBitmap(context: Context, dp: Int, color: Int): Bitmap {
+private fun blobBitmap(context: Context, dp: Int, color: Int): Bitmap = cached("b$dp/$color") {
     val size = px(context, dp)
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     Canvas(bmp).drawCircle(size * 0.85f, size * 0.15f, size * 0.8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
-    return bmp
+    bmp
 }
 
 /** The big number drawn in a heavier font than widgets allow. */
-private fun numberBitmap(context: Context, text: String, sp: Int, color: Int): Bitmap {
+private fun numberBitmap(context: Context, text: String, sp: Int, color: Int): Bitmap = cached("n$text/$sp/$color") {
     val t = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color
         typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
@@ -103,7 +110,7 @@ private fun numberBitmap(context: Context, text: String, sp: Int, color: Int): B
     val h = (t.descent() - t.ascent()).toInt() + 2
     val bmp = Bitmap.createBitmap(w.coerceAtLeast(1), h.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
     Canvas(bmp).drawText(text, 2f, -t.ascent(), t)
-    return bmp
+    bmp
 }
 
 // ---------- Shared data ----------
