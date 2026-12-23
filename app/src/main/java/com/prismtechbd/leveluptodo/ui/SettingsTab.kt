@@ -128,6 +128,7 @@ fun SettingsTab(
         SectionLabel("Appearance")
         Column(Modifier.fillMaxWidth().group(p)) {
             SetRow(R.drawable.ic_palette, "Theme", Themes.byId(s.theme).name) { ask = Ask.Theme }
+            ToggleRow(R.drawable.ic_list, "Scroll the widget list", s.widgetScroll) { v -> onChange({ it.copy(widgetScroll = v) }, null) }
             ToggleRow(R.drawable.ic_calendar, "Next countdown on widget", s.countdownOnWidget) { v -> onChange({ it.copy(countdownOnWidget = v) }, null) }
             SetRow(R.drawable.ic_list, "Widget style", widgetStyles.firstOrNull { it.first == s.widgetStyle }?.second?.substringBefore(" ·") ?: "Ring") { ask = Ask.WidgetStyle }
         }

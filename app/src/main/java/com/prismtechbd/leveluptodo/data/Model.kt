@@ -149,6 +149,8 @@ data class TodoState(
     val backupUri: String? = null,
     val lastBackup: Long = 0,
     val dnd: Boolean = false,
+    /** Scroll the widget's task list. Off keeps swipes free for the launcher (app drawer). */
+    val widgetScroll: Boolean = false,
     /** Look of the Home screen widgets: classic, ring, cards or block. */
     val widgetStyle: String = "ring",
     val nextStepId: Long = 1,

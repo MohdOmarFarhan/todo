@@ -142,6 +142,33 @@ private class Day(s: TodoState) {
     val meta = s.session?.let { sessionLine(it) } ?: countdown ?: "$streak-day streak · Lv $level ${Rules.title(level)}"
 }
 
+internal fun openAction(context: Context) = actionStartActivity(
+    Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+)
+
+/**
+ * The task rows. By default they don't scroll, so a swipe up over the widget still opens the
+ * app drawer: as many rows as fit are shown, then "+N more", which opens the app.
+ * With "Scroll the widget list" on in Settings, they scroll as before.
+ */
+@Composable
+internal fun TaskRows(context: Context, s: TodoState, tasks: List<Task>, headerDp: Int, rowDp: Int, soft: ColorProvider, modifier: GlanceModifier, row: @Composable (Task) -> Unit) {
+    if (s.widgetScroll) {
+        LazyColumn(modifier) { items(tasks, itemId = { it.id }) { t -> row(t) } }
+        return
+    }
+    val fit = ((LocalSize.current.height.value - headerDp) / rowDp).toInt().coerceIn(1, 9)
+    val show = if (tasks.size > fit) tasks.take((fit - 1).coerceAtLeast(1)) else tasks
+    val more = tasks.size - show.size
+    Column(modifier) {
+        show.forEach { row(it) }
+        if (more > 0) Text(
+            "+$more more", style = TextStyle(color = soft, fontSize = 13.sp, fontWeight = FontWeight.Medium), maxLines = 1,
+            modifier = GlanceModifier.padding(vertical = 4.dp).clickable(openAction(context)),
+        )
+    }
+}
+
 private fun addAction(context: Context) = actionStartActivity(
     Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_ADD, true)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -182,9 +209,10 @@ internal fun RingStyle(context: Context, s: TodoState) {
     val k = Colors(s)
     val pal = k.ints(context)
     val d = Day(s)
+    val lines = if (s.widgetScroll) 2 else 1
     val compact = LocalSize.current.height < 150.dp
     val ring = if (compact) 52 else 70
-    Box(GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(24.dp).background(k.ground), contentAlignment = Alignment.TopEnd) {
+    Box(GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(24.dp).background(k.ground).clickable(openAction(context)), contentAlignment = Alignment.TopEnd) {
         Image(ImageProvider(blobBitmap(context, 130, pal.box.toInt())), contentDescription = null, modifier = GlanceModifier.size(130.dp), contentScale = ContentScale.Fit)
         Column(GlanceModifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -201,8 +229,7 @@ internal fun RingStyle(context: Context, s: TodoState) {
             }
             Spacer(GlanceModifier.height(10.dp))
             if (d.shown.isEmpty()) Empty(k, d)
-            else LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight()) {
-                items(d.shown, itemId = { it.id }) { t ->
+            else TaskRows(context, s, d.shown, if (compact) 92 else 110, 36, k.soft, GlanceModifier.fillMaxWidth().defaultWeight()) { t ->
                     Row(GlanceModifier.fillMaxWidth().padding(vertical = 5.dp).clickable(toggle(t)), verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             GlanceModifier.width(4.dp).height(26.dp).cornerRadius(2.dp).background(
@@ -213,13 +240,12 @@ internal fun RingStyle(context: Context, s: TodoState) {
                         Tick(t, k)
                         Spacer(GlanceModifier.width(10.dp))
                         Text(
-                            t.text, modifier = GlanceModifier.defaultWeight(), maxLines = 2,
+                            t.text, modifier = GlanceModifier.defaultWeight(), maxLines = lines,
                             style = TextStyle(color = if (t.done) k.soft else k.ink, fontSize = 14.sp, textDecoration = if (t.done) TextDecoration.LineThrough else TextDecoration.None),
                         )
                         val m = t.dueMinute
                         if (m != null && !t.done) Text(timeLabel(m), style = TextStyle(color = k.soft, fontSize = 12.sp), maxLines = 1)
                     }
-                }
             }
         }
     }
@@ -231,8 +257,9 @@ internal fun RingStyle(context: Context, s: TodoState) {
 internal fun CardsStyle(context: Context, s: TodoState) {
     val k = Colors(s)
     val d = Day(s)
+    val lines = if (s.widgetScroll) 2 else 1
     val card = if (k.glass) ColorProvider(Color(0x24FFFFFF)) else k.box
-    Column(GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(24.dp).background(k.ground).padding(10.dp)) {
+    Column(GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(24.dp).background(k.ground).clickable(openAction(context)).padding(10.dp)) {
         Row(
             GlanceModifier.fillMaxWidth().cornerRadius(18.dp).background(k.accent).padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -252,8 +279,7 @@ internal fun CardsStyle(context: Context, s: TodoState) {
         }
         Spacer(GlanceModifier.height(8.dp))
         if (d.shown.isEmpty()) Box(GlanceModifier.padding(6.dp)) { Empty(k, d) }
-        else LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight()) {
-            items(d.shown, itemId = { it.id }) { t ->
+        else TaskRows(context, s, d.shown, 95, 46, k.soft, GlanceModifier.fillMaxWidth().defaultWeight()) { t ->
                 Column {
                     Row(
                         GlanceModifier.fillMaxWidth().cornerRadius(14.dp).background(card).padding(horizontal = 12.dp, vertical = 9.dp).clickable(toggle(t)),
@@ -262,7 +288,7 @@ internal fun CardsStyle(context: Context, s: TodoState) {
                         Tick(t, k)
                         Spacer(GlanceModifier.width(10.dp))
                         Text(
-                            t.text, modifier = GlanceModifier.defaultWeight(), maxLines = 2,
+                            t.text, modifier = GlanceModifier.defaultWeight(), maxLines = lines,
                             style = TextStyle(color = if (t.done) k.soft else k.ink, fontSize = 14.sp, textDecoration = if (t.done) TextDecoration.LineThrough else TextDecoration.None),
                         )
                         val m = t.dueMinute
@@ -280,7 +306,6 @@ internal fun CardsStyle(context: Context, s: TodoState) {
                     }
                     Spacer(GlanceModifier.height(6.dp))
                 }
-            }
         }
     }
 }
@@ -292,9 +317,10 @@ internal fun BlockStyle(context: Context, s: TodoState) {
     val k = Colors(s)
     val pal = k.ints(context)
     val d = Day(s)
+    val lines = if (s.widgetScroll) 2 else 1
     val compact = LocalSize.current.height < 170.dp
     val date = SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date()).uppercase()
-    Column(GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(24.dp).background(k.ground)) {
+    Column(GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(24.dp).background(k.ground).clickable(openAction(context))) {
         Column(GlanceModifier.fillMaxWidth().background(k.accent).padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 14.dp)) {
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -333,19 +359,17 @@ internal fun BlockStyle(context: Context, s: TodoState) {
         }
         Box(GlanceModifier.fillMaxWidth().defaultWeight().padding(horizontal = 16.dp, vertical = 8.dp)) {
             if (d.shown.isEmpty()) Empty(k, d)
-            else LazyColumn(GlanceModifier.fillMaxSize()) {
-                items(d.shown, itemId = { it.id }) { t ->
+            else TaskRows(context, s, d.shown, if (compact) 126 else 138, 34, k.soft, GlanceModifier.fillMaxSize()) { t ->
                     Row(GlanceModifier.fillMaxWidth().padding(vertical = 6.dp).clickable(toggle(t)), verticalAlignment = Alignment.CenterVertically) {
                         Tick(t, k)
                         Spacer(GlanceModifier.width(10.dp))
                         Text(
-                            t.text, modifier = GlanceModifier.defaultWeight(), maxLines = 2,
+                            t.text, modifier = GlanceModifier.defaultWeight(), maxLines = lines,
                             style = TextStyle(color = if (t.done) k.soft else k.ink, fontSize = 14.sp, textDecoration = if (t.done) TextDecoration.LineThrough else TextDecoration.None),
                         )
                         val m = t.dueMinute
                         if (m != null && !t.done) Text(timeLabel(m), style = TextStyle(color = k.soft, fontSize = 12.sp), maxLines = 1)
                     }
-                }
             }
         }
     }

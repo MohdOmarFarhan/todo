@@ -152,6 +152,7 @@ private fun WidgetContent(context: Context, s: TodoState) {
         modifier = GlanceModifier
             .fillMaxSize()
             .appWidgetBackground()
+            .clickable(openAction(context))
             .cornerRadius(24.dp)
             .background(ground)
             .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -210,8 +211,7 @@ private fun WidgetContent(context: Context, s: TodoState) {
         if (shown.isEmpty()) {
             Text(text = "Nothing due today", style = TextStyle(color = soft, fontSize = 14.sp))
         } else {
-            LazyColumn(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
-                items(shown, itemId = { it.id }) { task ->
+            TaskRows(context, s, shown, if (compact) 104 else 134, 44, soft, GlanceModifier.fillMaxWidth().defaultWeight()) { task ->
                     Row(
                         modifier = GlanceModifier
                             .fillMaxWidth()
@@ -240,7 +240,7 @@ private fun WidgetContent(context: Context, s: TodoState) {
                             Text(
                                 text = task.text,
                                 style = TextStyle(color = if (task.done) soft else ink, fontSize = 14.sp, textDecoration = if (task.done) TextDecoration.LineThrough else TextDecoration.None),
-                                maxLines = 2,
+                                maxLines = if (s.widgetScroll) 2 else 1,
                             )
                             val time = task.dueMinute
                             if (time != null && !task.done) {
@@ -250,7 +250,6 @@ private fun WidgetContent(context: Context, s: TodoState) {
                             }
                         }
                     }
-                }
             }
         }
     }
