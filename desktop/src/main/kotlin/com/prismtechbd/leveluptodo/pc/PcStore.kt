@@ -21,7 +21,7 @@ object PcStore {
     fun encode(s: TodoState): String = json.encodeToString(TodoState.serializer(), s)
 
     private fun pipe(s0: TodoState, change: (TodoState) -> TodoState): TodoState =
-        Countdowns.clean(Rules.applyBadges(Focus.finishIfDone(Rules.normalize(change(Focus.finishIfDone(Rules.normalize(s0)))))))
+        com.prismtechbd.leveluptodo.data.Schedule.clean(Countdowns.clean(Rules.applyBadges(Focus.finishIfDone(Rules.normalize(change(Focus.finishIfDone(Rules.normalize(s0))))))))
 
     private val _state = MutableStateFlow(pipe(runCatching { decode(file.readText()) }.getOrElse { TodoState() }) { it })
     val state: StateFlow<TodoState> = _state

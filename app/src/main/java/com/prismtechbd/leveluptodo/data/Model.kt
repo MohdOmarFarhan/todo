@@ -46,6 +46,10 @@ data class Task(
     val steps: List<Step> = emptyList(),
     /** Minutes of focus spent on this task. */
     val focusMin: Int = 0,
+    /** Estimated minutes; null means "guess 30". */
+    val estimate: Int? = null,
+    /** Where the task is placed on the Day Plan timeline (one or more pieces). */
+    val slots: List<Slot> = emptyList(),
 )
 
 @Serializable
@@ -151,6 +155,14 @@ data class TodoState(
     val dnd: Boolean = false,
     /** Scroll the widget's task list. Off keeps swipes free for the launcher (app drawer). */
     val widgetScroll: Boolean = false,
+    // Day Plan ("schedule"; not the older dayPlan snapshots used by Stats).
+    val blocks: List<Block> = emptyList(),
+    val nextBlockId: Long = 1,
+    val blockChanges: List<BlockChange> = emptyList(),
+    val planGap: Int = 10,
+    val blockNotify: Boolean = true,
+    val dayStart: Int = 7 * 60,
+    val dayEnd: Int = 23 * 60,
     /** Look of the Home screen widgets: classic, ring, cards or block. */
     val widgetStyle: String = "ring",
     val nextStepId: Long = 1,
@@ -165,3 +177,27 @@ data class Countdown(
     val emoji: String = "🎯",
     val color: Long = 0xFFE07A5F,
 )
+
+/** A piece of a task placed on the timeline. [day] is an epoch day, [start] minutes after midnight. */
+@Serializable
+data class Slot(val day: Long, val start: Int, val dur: Int, val manual: Boolean = true)
+
+/**
+ * Time that is already taken (class, sleep...). [end] earlier than [start] means it runs past midnight.
+ * [days] are 0 = Sunday ... 6 = Saturday, the day the block starts.
+ */
+@Serializable
+data class Block(
+    val id: Long = 0,
+    val name: String,
+    val color: Long = 0xFF7B61C9,
+    val start: Int,
+    val end: Int,
+    val days: List<Int> = listOf(0, 1, 2, 3, 4, 5, 6),
+    val sleep: Boolean = false,
+    val notify: Boolean = false,
+)
+
+/** A one-day change to a block: skipped, or moved to other times. */
+@Serializable
+data class BlockChange(val blockId: Long, val day: Long, val skip: Boolean = false, val start: Int? = null, val end: Int? = null)

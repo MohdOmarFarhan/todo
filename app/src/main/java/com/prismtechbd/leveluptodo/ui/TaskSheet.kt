@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.prismtechbd.leveluptodo.ui
 
 import android.app.DatePickerDialog
@@ -104,13 +106,16 @@ fun TaskSheet(
         focusedLabelColor = p.accent, unfocusedLabelColor = p.soft,
     )
 
+    var estimate by remember { mutableStateOf(base.estimate) }
+    var customEst by remember { mutableStateOf(false) }
+
     fun save() {
         if (text.isBlank()) { error = true; return }
         val day = if (repeat != Repeat.NONE && dueDay == null) today else dueDay
         onSave(
             base.copy(
                 text = text, notes = notes, dueDay = day, dueMinute = if (day == null) null else dueMinute,
-                remind = if (day == null) Remind.OFF else remind, priority = priority, repeat = repeat,
+                remind = if (day == null) Remind.OFF else remind, priority = priority, repeat = repeat, estimate = estimate,
                 steps = (steps + if (newStep.isNotBlank()) listOf(com.prismtechbd.leveluptodo.data.Step(tempId, newStep.trim())) else emptyList()).toList(),
             ),
             listName,
@@ -255,6 +260,30 @@ fun TaskSheet(
             }
             if (hint != null) {
                 Text(hint, color = if (remind != Remind.OFF && dueMinute == null && remind >= 0) HighColor else p.soft, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+
+            Label(R.drawable.ic_clock, "Estimated time" + if (estimate == null) " · guessing 30 min" else "")
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SelChip("Not sure", estimate == null, { estimate = null })
+                com.prismtechbd.leveluptodo.data.Schedule.estimates.forEach { m -> SelChip(com.prismtechbd.leveluptodo.data.Schedule.label(m), estimate == m, { estimate = m }) }
+                val custom = estimate != null && estimate !in com.prismtechbd.leveluptodo.data.Schedule.estimates
+                SelChip(if (custom) com.prismtechbd.leveluptodo.data.Schedule.label(estimate!!) else "Custom…", custom, { customEst = true })
+            }
+            if (customEst) {
+                var v by remember { mutableStateOf((estimate ?: 120).toFloat()) }
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { customEst = false },
+                    containerColor = if (p.glass) Color(0xFF2B2350) else p.ground, titleContentColor = p.ink, textContentColor = p.ink,
+                    title = { Text("Estimated time: " + com.prismtechbd.leveluptodo.data.Schedule.label(((v / 5).toInt() * 5).coerceAtLeast(5))) },
+                    text = {
+                        androidx.compose.material3.Slider(
+                            value = v, onValueChange = { v = it }, valueRange = 5f..480f,
+                            colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = p.accent, activeTrackColor = p.accent, inactiveTrackColor = p.track),
+                        )
+                    },
+                    confirmButton = { androidx.compose.material3.TextButton(onClick = { estimate = ((v / 5).toInt() * 5).coerceAtLeast(5); customEst = false }) { Text("OK", color = p.accent) } },
+                    dismissButton = { androidx.compose.material3.TextButton(onClick = { customEst = false }) { Text("Cancel", color = p.ink) } },
+                )
             }
 
             Label(R.drawable.ic_flag, "Priority")

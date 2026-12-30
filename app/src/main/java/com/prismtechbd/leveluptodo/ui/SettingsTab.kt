@@ -63,6 +63,9 @@ import java.time.LocalDate
 private sealed interface Ask {
     data object Theme : Ask
     data object Lists : Ask
+    data object Blocks : Ask
+    data object DayStart : Ask
+    data object DayEnd : Ask
     data object DefaultRemind : Ask
     data object WeekStart : Ask
     data object FocusPattern : Ask
@@ -161,6 +164,13 @@ fun SettingsTab(
             SetRow(null, "Reminders not arriving?", "Allow background activity", icon = Icons.Filled.Info) { openAppSettings(context) }
         }
 
+        SectionLabel("Day Plan")
+        Column(Modifier.fillMaxWidth().group(p)) {
+            SetRow(R.drawable.ic_calendar, "Fixed blocks", if (s.blocks.isEmpty()) "None yet" else "${s.blocks.size}") { ask = Ask.Blocks }
+            SetRow(R.drawable.ic_clock, "My day starts", if (s.blocks.any { it.sleep }) "Set by your sleep block" else clockLabel(s.dayStart)) { ask = Ask.DayStart }
+            SetRow(R.drawable.ic_clock, "My day ends", if (s.blocks.any { it.sleep }) "Set by your sleep block" else clockLabel(s.dayEnd)) { ask = Ask.DayEnd }
+        }
+
         SectionLabel("Focus")
         Column(Modifier.fillMaxWidth().group(p)) {
             SetRow(R.drawable.ic_clock, "Focus and break length", "${s.focusBlock} + ${s.focusBreak} min") { ask = Ask.FocusPattern }
@@ -225,6 +235,15 @@ fun SettingsTab(
                 onPick = { i -> ask = null; onChange({ it.copy(weekStart = days[i]) }, null) }, onDismiss = { ask = null })
         }
         Ask.Lists -> ListsDialog(s, onChange, onDismiss = { ask = null })
+        Ask.Blocks -> SettingsBlocks(s, onChange, onDismiss = { ask = null })
+        Ask.DayStart -> {
+            val opts = listOf(5, 6, 7, 8, 9).map { it * 60 }
+            PickDialog("My day starts", opts.map { clockLabel(it) to (it == s.dayStart) }, onPick = { i -> ask = null; onChange({ it.copy(dayStart = opts[i]) }, null) }, onDismiss = { ask = null })
+        }
+        Ask.DayEnd -> {
+            val opts = listOf(21, 22, 23, 24).map { it * 60 }
+            PickDialog("My day ends", opts.map { (if (it == 1440) "Midnight" else clockLabel(it)) to (it == s.dayEnd) }, onPick = { i -> ask = null; onChange({ it.copy(dayEnd = opts[i]) }, null) }, onDismiss = { ask = null })
+        }
         Ask.AutoBackup -> {
             val opts = listOf("off" to "Off", "weekly" to "Weekly, keep last 5", "daily" to "Daily, keep last 5", "folder" to "Change folder")
             PickDialog("Auto-backup", opts.filter { it.first != "folder" || s.backupUri != null }.map { it.second to (it.first == s.autoBackup) },
@@ -391,4 +410,34 @@ private fun AutoBackupList(uri: String, onPick: (TodoState) -> Unit, onFail: () 
         },
         confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close", color = p.ink) } },
     )
+}
+
+@Composable
+private fun SettingsBlocks(s: TodoState, onChange: ((TodoState) -> TodoState, String?) -> Unit, onDismiss: () -> Unit) {
+    var edit by remember { mutableStateOf<com.prismtechbd.leveluptodo.data.Block?>(null) }
+    var add by remember { mutableStateOf(false) }
+    val p = LocalPalette.current
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = if (p.glass) Color(0xFF2B2350) else p.ground, titleContentColor = p.ink, textContentColor = p.ink,
+        title = { Text("Fixed blocks") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Time that's already taken. To skip or move one for a single day, tap it on the Plan page.", color = p.soft, fontSize = 13.sp)
+                if (s.blocks.isEmpty()) Text("No blocks yet.", color = p.soft, modifier = Modifier.padding(top = 10.dp))
+                s.blocks.sortedBy { it.start }.forEach { b ->
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { edit = b }.padding(vertical = 10.dp)) {
+                        Text(b.name, color = p.ink, fontSize = 15.sp)
+                        Text("${clockLabel(b.start)} – ${clockLabel(b.end)} · ${daysLabel(b.days)}", color = p.soft, fontSize = 12.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { add = true }) { Text("+ Add block", color = p.accent) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Done", color = p.ink) } },
+    )
+    if (add || edit != null) BlockDialog(edit,
+        onSave = { b -> add = false; edit = null; onChange({ com.prismtechbd.leveluptodo.data.Schedule.saveBlock(it, b) }, null) },
+        onDelete = { id -> add = false; edit = null; onChange({ com.prismtechbd.leveluptodo.data.Schedule.deleteBlock(it, id) }, null) },
+        onDismiss = { add = false; edit = null })
 }

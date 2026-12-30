@@ -82,7 +82,7 @@ fun AppScreen(addRequest: Int, focusRequest: Int, openTask: Long?) {
     val state by remember { Store.flow(context) }.collectAsState(initial = null)
     val snack = remember { SnackbarHostState() }
 
-    val pager = androidx.compose.foundation.pager.rememberPagerState(pageCount = { 3 })
+    val pager = androidx.compose.foundation.pager.rememberPagerState(pageCount = { 4 })
     val tab = pager.currentPage
     fun goTab(i: Int) { scope.launch { pager.animateScrollToPage(i) } }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
@@ -193,8 +193,9 @@ fun AppScreen(addRequest: Int, focusRequest: Int, openTask: Long?) {
                         unselectedIconColor = p.soft, unselectedTextColor = p.soft,
                     )
                     NavigationBarItem(tab == 0, { goTab(0) }, icon = { Icon(Icons.Filled.List, null) }, label = { Text("Tasks") }, colors = colors)
-                    NavigationBarItem(tab == 1, { goTab(1) }, icon = { Icon(painterResource(R.drawable.ic_stats), null) }, label = { Text("Stats") }, colors = colors)
-                    NavigationBarItem(tab == 2, { goTab(2) }, icon = { Icon(Icons.Filled.Settings, null) }, label = { Text("Settings") }, colors = colors)
+                    NavigationBarItem(tab == 1, { goTab(1) }, icon = { Icon(painterResource(R.drawable.ic_calendar), null) }, label = { Text("Plan") }, colors = colors)
+                    NavigationBarItem(tab == 2, { goTab(2) }, icon = { Icon(painterResource(R.drawable.ic_stats), null) }, label = { Text("Stats") }, colors = colors)
+                    NavigationBarItem(tab == 3, { goTab(3) }, icon = { Icon(Icons.Filled.Settings, null) }, label = { Text("Settings") }, colors = colors)
                 }
                 }
             },
@@ -215,7 +216,8 @@ fun AppScreen(addRequest: Int, focusRequest: Int, openTask: Long?) {
                         onFocus = { t -> if (s.session != null) showFocus = true else { focusFor = t; focusPick = true } },
                         onCountdown = { block -> change(null, block) },
                     )
-                    1 -> StatsTab(s)
+                    1 -> PlanTab(s, onToggle = ::toggle, onEdit = { sheet = Sheet.Edit(it) }, change = { msg, block -> change(msg, block) })
+                    2 -> StatsTab(s)
                     else -> SettingsTab(
                         s,
                         onChange = { block, msg -> scope.launch { Store.update(context, wait = false, change = block); if (msg != null) message(msg) } },
